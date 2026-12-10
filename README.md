@@ -31,3 +31,9 @@ npm run preview
 ```
 npm run lint
 ```
+
+## Local smoke test
+
+1. Run `npm ci` and `npm run build` from a fresh checkout.
+2. Run `npm run preview` and open the URL Vite prints.
+3. Start a game, submit a bid, challenge it, and verify that the round result appears.
