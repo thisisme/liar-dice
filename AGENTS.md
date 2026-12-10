@@ -38,7 +38,7 @@ These predate the Vue 3 migration. Change them only when the task is about them.
 
 ## Conventions
 
-- The default branch is `master`.
+- The default branch is `main`.
 - Style: `.editorconfig` and `eslint.config.mjs`. Components use the Options API.
 
 ## Shared skills
@@ -53,4 +53,4 @@ Installed per machine, not in this repo (`~/.claude/skills/` for Claude, `~/.age
 
 `implement` can only be started by a user. An unattended worker reads its `SKILL.md` instead.
 
-Hub-run unattended executions also follow `/opt/ai-workers/software-factory/WORKFLOW.md`. It says `main`; use `master` here.
+Hub-run unattended executions also follow `/opt/ai-workers/software-factory/WORKFLOW.md`.
