@@ -1,23 +1,21 @@
 /** Store module to dices **/
 
-import Vue from 'vue'
-
 export default {
   namespaced: true,
   // ----------------------------------------------------------------------------------
   state: {
     players: [
       {
-        'name': 'Mats',
-        'hand': []
+        name: 'Mats',
+        hand: []
       },
       {
-        'name': 'Janne',
-        'hand': []
+        name: 'Janne',
+        hand: []
       },
       {
-        'name': 'Martin',
-        'hand': []
+        name: 'Martin',
+        hand: []
       }
     ],
     currentPlayer: 0,
@@ -36,19 +34,19 @@ export default {
   // ----------------------------------------------------------------------------------
   mutations: {
     addPlayer: (state, player) => {
-      Vue.set(state, 'players', [...state.players, player])
+      state.players = [...state.players, player]
     },
     setCurrentPlayer: (state, player) => {
-      Vue.set(state, 'currentPlayer', player)
+      state.currentPlayer = player
     },
     setPlayerHand: (state, payload) => {
       state.players[payload.player].hand = payload.hand
     },
     setDices: (state, dices) => {
-      Vue.set(state, 'dices', dices)
+      state.dices = dices
     },
-    turn: (state, turn) => {
-      Vue.set(state, 'turn', state.turn + 1)
+    turn: (state) => {
+      state.turn = state.turn + 1
     }
   },
   // ----------------------------------------------------------------------------------

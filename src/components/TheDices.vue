@@ -5,6 +5,7 @@
 </template>
 
 <script>
+import { toRaw } from 'vue'
 import TheDice from './TheDice.vue'
 import { checkIfBetter } from '@/core/game.js'
 
@@ -38,7 +39,12 @@ export default {
       }
       this.clickedDices.push(i)
       this.parentDices = this.dices
-      this.$set(this.dices, i, this.getRandomDice())
+      this.dices[i] = this.getRandomDice()
+      // Runs on every throw, including one that lands on the same face. A watcher would skip that.
+      console.log(toRaw(this.parentDices))
+      console.log(toRaw(this.dices))
+      checkIfBetter(this.dices)
+      this.setPlayerHand()
     },
     setPlayerHand () {
       this.$store.commit('game/setPlayerHand', { player: this.currentPlayer, hand: this.dices })
@@ -50,12 +56,6 @@ export default {
       // console.log(`going from ${this.$store.getters['game/player'](oldPlayer)} to ${this.$store.getters['game/player'](newPlayer)}`)
       // Reset clickedDices
       this.clickedDices = []
-      this.setPlayerHand()
-    },
-    dices (newDices) {
-      console.log(this.parentDices)
-      console.log(newDices)
-      checkIfBetter(this.dices)
       this.setPlayerHand()
     }
   }
