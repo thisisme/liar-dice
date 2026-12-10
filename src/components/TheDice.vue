@@ -1,12 +1,22 @@
 <template>
   <section>
     <div class="dice" :class="`dice-${dice}`" @click="click()">
-      <img :src="require(`@/assets/dices/${getDiceFace(dice)}.svg`)" alt="">
+      <img :src="getDiceImage(dice)" alt="">
     </div>
   </section>
 </template>
 
 <script>
+import nine from '@/assets/dices/nine.svg'
+import ten from '@/assets/dices/ten.svg'
+import jack from '@/assets/dices/jack.svg'
+import queen from '@/assets/dices/queen.svg'
+import king from '@/assets/dices/king.svg'
+import ace from '@/assets/dices/ace.svg'
+
+// Die value 1-6 maps to nine through ace
+const faces = { 1: nine, 2: ten, 3: jack, 4: queen, 5: king, 6: ace }
+
 export default {
   name: 'TheDice',
   props: {
@@ -15,30 +25,12 @@ export default {
       required: true
     }
   },
+  emits: ['throwdice'],
   methods: {
-    getDiceFace (dice) {
-      switch (dice) {
-        case 1: {
-          return 'nine'
-        }
-        case 2: {
-          return 'ten'
-        }
-        case 3: {
-          return 'jack'
-        }
-        case 4: {
-          return 'queen'
-        }
-        case 5: {
-          return 'king'
-        }
-        case 6: {
-          return 'ace'
-        }
-      }
+    getDiceImage (dice) {
+      return faces[dice]
     },
-    click (e) {
+    click () {
       this.$emit('throwdice')
     }
   }

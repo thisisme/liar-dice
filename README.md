@@ -1,11 +1,18 @@
 # liar
 
+Liar's dice for three players, built with Vue 3, Vuex 4 and Vite.
+
+## Node version
+
+Node 24 (see `.nvmrc`). The minimum is 22.13.
+
 ## Project setup
 ```
-npm install
+npm ci
 ```
 
 ### Compiles and hot-reloads for development
+Serves on http://localhost:8080
 ```
 npm run serve
 ```
@@ -15,15 +22,12 @@ npm run serve
 npm run build
 ```
 
-### Run your tests
+### Previews the production build
 ```
-npm run test
+npm run preview
 ```
 
 ### Lints and fixes files
 ```
 npm run lint
 ```
-
-### Customize configuration
-See [Configuration Reference](https://cli.vuejs.org/config/).

@@ -1,15 +1,14 @@
+<!-- No wrapper element: Vue 3 mounts inside #app from index.html, which the styles below target. -->
 <template>
-  <div id="app">
-    <h1>Turn {{ getTurn() }}</h1>
-    <h2>{{ getCurrentPlayerName() }} is playing</h2>
-    <button @click="next()" class="btn">Next person</button>
-    <button @click="newRound()" class="btn">New round</button>
-    <TheDices :currentPlayer="currentPlayer" />
-  </div>
+  <h1>Turn {{ getTurn() }}</h1>
+  <h2>{{ getCurrentPlayerName() }} is playing</h2>
+  <button @click="next()" class="btn">Next person</button>
+  <button @click="newRound()" class="btn">New round</button>
+  <TheDices :currentPlayer="currentPlayer" />
 </template>
 
 <script>
-import TheDices from './components/TheDices'
+import TheDices from './components/TheDices.vue'
 
 export default {
   name: 'app',

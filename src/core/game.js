@@ -7,7 +7,7 @@ export function checkIfBetter (hand) {
 function checkType (hand) {
   // hand = sortDices(hand)
   hand = findDuplicates(hand)
-  
+
   return findTypeOfHand(hand)
 }
 
@@ -17,7 +17,8 @@ function sortNumbers (arr) {
 
 function findDuplicates (hand) {
   const count = hand =>
-    hand.reduce((a, b) => ({ ...a,
+    hand.reduce((a, b) => ({
+      ...a,
       [b]: (a[b] || 0) + 1
     }), {})
 
@@ -46,7 +47,7 @@ function findTypeOfHand (hand) {
     case 4:
       str = 'Pair'
       break
-    case 5:
+    case 5: {
       const sortedHand = sortNumbers(handKeys)
       str = 'Runt'
       if (sortedHand[0] === '1' && sortedHand[4] === '5') {
@@ -56,6 +57,7 @@ function findTypeOfHand (hand) {
         str = 'High straight'
       }
       break
+    }
   }
 
   return str
