@@ -54,3 +54,17 @@ Installed per machine, not in this repo (`~/.claude/skills/` for Claude, `~/.age
 `implement` can only be started by a user. An unattended worker reads its `SKILL.md` instead.
 
 Hub-run unattended executions also follow `/opt/ai-workers/software-factory/WORKFLOW.md`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues for this repo. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
