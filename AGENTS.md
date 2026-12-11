@@ -4,6 +4,10 @@
 
 A browser liar's dice game for three players sharing one screen (Vue 3, Vuex 4, Vite). Keep the game rules and interface as they are unless the task asks to change them.
 
+## First release
+
+Before planning or building a feature, read `docs/first-release.md` (agreed rules, scope and acceptance checks), `GLOSSARY.md` (game terms) and `docs/adr/`. It replaces the shared-screen game. The Goal, Verification and Known behaviour sections here describe the current code: update them in the change that makes them untrue.
+
 ## Setup
 
 Node version: `.nvmrc` (minimum in `package.json` `engines`).
@@ -40,6 +44,7 @@ These predate the Vue 3 migration. Change them only when the task is about them.
 
 - The default branch is `main`.
 - Style: `.editorconfig` and `eslint.config.mjs`. Components use the Options API.
+- Accessibility: new and changed interface meets WCAG 2.2 AA.
 
 ## Shared skills
 
