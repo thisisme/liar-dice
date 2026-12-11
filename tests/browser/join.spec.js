@@ -100,3 +100,37 @@ test('a Session can be created with the keyboard alone', async ({ page }) => {
 
   await expect(waitingList(page)).toHaveText(['Anna (host, you)'])
 })
+
+test('a refusal is read out even when the field already has focus', async ({ page }) => {
+  await page.goto('/')
+  const name = page.getByRole('region', { name: 'Start a new session' }).getByLabel('Your name')
+  await name.focus()
+
+  await page.keyboard.press('Enter')
+
+  await expect(page.getByRole('alert')).toHaveText('Type a name.')
+  await expect(name).toBeFocused()
+  await expect(name).toHaveAccessibleDescription('Type a name.')
+})
+
+test.describe('at 320 CSS pixels wide', () => {
+  test.use({ viewport: { width: 320, height: 640 } })
+
+  test('a link with a malformed code shows the front page without scrolling sideways', async ({ page }) => {
+    await page.goto(`/?code=${'X'.repeat(200)}`)
+
+    await expect(page.getByRole('region', { name: 'Join a session' })).toBeVisible()
+    await expectFitsScreen(page)
+  })
+
+  test('a waiting list with long names fits without scrolling sideways', async ({ browser }) => {
+    const host = await openPhone(browser)
+    await host.setViewportSize({ width: 320, height: 640 })
+    const startForm = host.getByRole('region', { name: 'Start a new session' })
+    await startForm.getByLabel('Your name').fill('W'.repeat(20))
+    await startForm.getByRole('button', { name: 'Create session' }).click()
+
+    await expect(waitingList(host)).toHaveText([`${'W'.repeat(20)} (host, you)`])
+    await expectFitsScreen(host)
+  })
+})

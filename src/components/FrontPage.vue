@@ -1,6 +1,8 @@
 <template>
   <main>
     <h1>Liar's Dice</h1>
+    <!-- Always present, so a refusal is read out even when focus cannot move to it -->
+    <p class="visually-hidden" role="alert">{{ announcement }}</p>
 
     <section v-if="linkCode" aria-labelledby="join-link-heading">
       <h2 id="join-link-heading">Join session {{ linkCode }}</h2>
@@ -14,7 +16,7 @@
           maxlength="20"
           :error="fieldError('join-link', 'name')"
         />
-        <p v-if="formError('join-link')" class="form-error" role="alert">{{ formError('join-link') }}</p>
+        <p v-if="formError('join-link')" class="form-error">{{ formError('join-link') }}</p>
         <button type="submit">Join session</button>
       </form>
       <p><a href="/">Start a new session instead</a></p>
@@ -33,7 +35,7 @@
             maxlength="20"
             :error="fieldError('create', 'name')"
           />
-          <p v-if="formError('create')" class="form-error" role="alert">{{ formError('create') }}</p>
+          <p v-if="formError('create')" class="form-error">{{ formError('create') }}</p>
           <button type="submit">Create session</button>
         </form>
       </section>
@@ -62,7 +64,7 @@
             maxlength="20"
             :error="fieldError('join', 'name')"
           />
-          <p v-if="formError('join')" class="form-error" role="alert">{{ formError('join') }}</p>
+          <p v-if="formError('join')" class="form-error">{{ formError('join') }}</p>
           <button type="submit">Join session</button>
         </form>
       </section>
@@ -73,13 +75,20 @@
 <script>
 import TextField from './TextField.vue'
 
+// A Session link carries its code: /?code=ABCDE. Anything else in the link is
+// ignored, so the front page is shown instead.
+function codeFromLink () {
+  const code = new URLSearchParams(location.search).get('code')?.trim().toUpperCase()
+  return /^[A-Z]{5}$/.test(code) ? code : null
+}
+
 export default {
   name: 'FrontPage',
   components: { TextField },
   data () {
     return {
-      // A Session link carries its code: /?code=ABCDE
-      linkCode: new URLSearchParams(location.search).get('code')?.trim().toUpperCase() || null,
+      linkCode: codeFromLink(),
+      announcement: '',
       code: '',
       names: { create: '', join: '', link: '' }
     }
@@ -90,9 +99,14 @@ export default {
     }
   },
   watch: {
-    // Move to the field a refusal is about, so it is read out with its message.
+    // Read out every refusal, the same one again too, and move to the field it is about.
     error (error) {
-      if (error?.field) this.$nextTick(() => this.$refs[`${error.form}-${error.field}`]?.focus())
+      this.announcement = ''
+      if (!error) return
+      this.$nextTick(() => {
+        this.announcement = error.message
+        if (error.field) this.$refs[`${error.form}-${error.field}`]?.focus()
+      })
     }
   },
   methods: {

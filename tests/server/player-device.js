@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { connect as connectTcp } from 'node:net'
 import WebSocket from 'ws'
 import { attachGameServer } from '../../server/game-server.mjs'
 
@@ -6,12 +7,29 @@ import { attachGameServer } from '../../server/game-server.mjs'
 export async function startGameServer () {
   const httpServer = createServer()
   const gameServer = attachGameServer(httpServer)
+  const sockets = new Set()
+  httpServer.on('connection', socket => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
+  })
   await new Promise(resolve => httpServer.listen(0, '127.0.0.1', resolve))
   const url = `ws://127.0.0.1:${httpServer.address().port}/ws`
   const devices = []
 
   return {
     // Connects a player device: it sends and receives the messages a browser does.
+    // Sends a raw WebSocket upgrade request for any request target, as a misbehaving client could.
+    sendRawUpgrade (target) {
+      return new Promise(resolve => {
+        const socket = connectTcp(httpServer.address().port, '127.0.0.1', () => {
+          socket.end(`GET ${target} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+            'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n')
+        })
+        socket.on('error', () => {})
+        socket.on('close', resolve)
+        setTimeout(() => { socket.destroy(); resolve() }, 200)
+      })
+    },
     async connect () {
       const device = await connectDevice(url)
       devices.push(device)
@@ -20,6 +38,7 @@ export async function startGameServer () {
     async stop () {
       devices.forEach(device => device.close())
       gameServer.close()
+      sockets.forEach(socket => socket.destroy())
       await new Promise(resolve => httpServer.close(resolve))
     }
   }

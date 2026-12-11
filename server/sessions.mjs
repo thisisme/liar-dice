@@ -7,8 +7,10 @@ const MAX_PLAYERS = 8
 const MAX_NAME_LENGTH = 20
 
 // Names are unique within a Session, ignoring case and surrounding spaces.
+// JavaScript has no case folding: upper then lower case also matches pairs
+// such as Σ and ς or ß and SS, and NFKC matches look-alike forms such as ｆｕｌｌ width.
 function sameNameKey (name) {
-  return name.trim().toLocaleLowerCase('en')
+  return name.trim().normalize('NFKC').toUpperCase().toLowerCase()
 }
 
 // All Sessions, held in memory only.

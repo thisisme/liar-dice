@@ -55,6 +55,8 @@ body {
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 1rem;
   line-height: 1.5;
+  // Names and codes come from players: let any of them wrap on a narrow screen.
+  overflow-wrap: anywhere;
 }
 
 #app {

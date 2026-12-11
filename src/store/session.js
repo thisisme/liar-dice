@@ -20,6 +20,9 @@ export default {
     you: null,
     // The form that was last sent, so a refusal is shown next to it.
     form: null,
+    // True while the server has not answered the last form. Only one form is
+    // sent at a time, so each answer belongs to `form`.
+    pending: false,
     // A refusal: { form, field, message }. field is null when it is about the whole form.
     error: null,
     connectionLost: false
@@ -27,14 +30,17 @@ export default {
   mutations: {
     sent (state, form) {
       state.form = form
+      state.pending = true
       state.error = null
     },
     session (state, { session, you }) {
       state.session = session
       state.you = you
+      state.pending = false
       state.error = null
     },
     refused (state, { form, field, message }) {
+      state.pending = false
       state.error = { form, field, message }
     },
     connectionLost (state) {
@@ -57,12 +63,14 @@ export default {
       })
     },
     // Checks that are quicker in the browser; the server checks everything again.
-    create ({ commit }, { form, name }) {
+    create ({ commit, state }, { form, name }) {
+      if (state.pending) return
       if (name.trim() === '') return commit('refused', { form, field: 'name', message: 'Type a name.' })
       commit('sent', form)
       connection.send({ type: 'create', name })
     },
-    join ({ commit }, { form, code, name }) {
+    join ({ commit, state }, { form, code, name }) {
+      if (state.pending) return
       if (code.trim() === '') return commit('refused', { form, field: 'code', message: 'Type the session code.' })
       if (name.trim() === '') return commit('refused', { form, field: 'name', message: 'Type a name.' })
       commit('sent', form)

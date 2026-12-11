@@ -9,7 +9,8 @@ export function attachGameServer (httpServer, { path = '/ws' } = {}) {
 
   // Other upgrade requests, such as Vite's hot reload, are left alone.
   const onUpgrade = (request, socket, head) => {
-    if (new URL(request.url, 'http://localhost').pathname !== path) return
+    // Compared as text: parsing a malformed request target would throw.
+    if (request.url.split('?')[0] !== path) return
     wss.handleUpgrade(request, socket, head, ws => wss.emit('connection', ws))
   }
   httpServer.on('upgrade', onUpgrade)

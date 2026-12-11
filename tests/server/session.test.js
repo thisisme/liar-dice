@@ -99,6 +99,16 @@ describe('refusals', () => {
     })
   })
 
+  test('names that differ only by Unicode case are refused, such as Σ and ς', async () => {
+    const host = await server.connect()
+    const { code } = await host.create('Σ')
+    const other = await server.connect()
+
+    other.send({ type: 'join', code, name: 'ς' })
+
+    expect(await other.next('error')).toMatchObject({ reason: 'name-taken' })
+  })
+
   test('a ninth player is refused', async () => {
     const host = await server.connect()
     const { code } = await host.create('Player 1')
@@ -172,6 +182,12 @@ describe('refusals', () => {
 
     flooder.send({ type: 'create', name: 'x'.repeat(10000) })
     await new Promise(resolve => setTimeout(resolve, 100))
+
+    expect((await (await server.connect()).create('Bo')).players).toEqual([{ name: 'Bo', host: true }])
+  })
+
+  test('a malformed upgrade request does not stop the server', async () => {
+    await server.sendRawUpgrade('//')
 
     expect((await (await server.connect()).create('Bo')).players).toEqual([{ name: 'Bo', host: true }])
   })
