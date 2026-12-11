@@ -1,0 +1,102 @@
+import { test, expect } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+
+const WCAG_22_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+
+async function expectAccessible (page) {
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG_22_AA).analyze()
+  expect(violations).toEqual([])
+}
+
+async function expectFitsScreen (page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+}
+
+// Each player is a separate phone, with its own browser context.
+async function openPhone (browser, url = '/') {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  await page.goto(url)
+  return page
+}
+
+function waitingList (page) {
+  return page.getByRole('list', { name: 'Players' }).getByRole('listitem')
+}
+
+test('one player creates a Session, a second joins by link and a third by code', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  await expect(anna.getByRole('heading', { level: 1, name: "Liar's Dice" })).toBeVisible()
+  await expectAccessible(anna)
+  await expectFitsScreen(anna)
+
+  await anna.getByRole('region', { name: 'Start a new session' }).getByLabel('Your name').fill('Anna')
+  await anna.getByRole('button', { name: 'Create session' }).click()
+
+  await expect(anna.getByRole('heading', { name: 'Waiting for players' })).toBeVisible()
+  await expect(waitingList(anna)).toHaveText(['Anna (host, you)'])
+  const link = await anna.getByLabel('Link to share').inputValue()
+  const code = new URL(link).searchParams.get('code')
+  expect(code).toMatch(/^[A-Z]{5}$/)
+  await expect(anna.getByText(code, { exact: true })).toBeVisible()
+  await expectAccessible(anna)
+  await expectFitsScreen(anna)
+
+  const bo = await openPhone(browser, link)
+  await expect(bo.getByRole('heading', { name: `Join session ${code}` })).toBeVisible()
+  await expectAccessible(bo)
+  await bo.getByLabel('Your name').fill('Bo')
+  await bo.getByRole('button', { name: 'Join session' }).click()
+
+  await expect(waitingList(bo)).toHaveText(['Anna (host)', 'Bo (you)'])
+  await expect(waitingList(anna)).toHaveText(['Anna (host, you)', 'Bo'])
+
+  const cleo = await openPhone(browser)
+  const joinForm = cleo.getByRole('region', { name: 'Join a session' })
+  await joinForm.getByLabel('Session code').fill(code.toLowerCase())
+  await joinForm.getByLabel('Your name').fill('Cleo')
+  await joinForm.getByRole('button', { name: 'Join session' }).click()
+
+  await expect(waitingList(cleo)).toHaveText(['Anna (host)', 'Bo', 'Cleo (you)'])
+  await expect(waitingList(anna)).toHaveText(['Anna (host, you)', 'Bo', 'Cleo'])
+  await expect(waitingList(bo)).toHaveText(['Anna (host)', 'Bo (you)', 'Cleo'])
+})
+
+test('a refused join explains why, next to the field', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const startForm = anna.getByRole('region', { name: 'Start a new session' })
+  await startForm.getByLabel('Your name').fill('Anna')
+  await startForm.getByRole('button', { name: 'Create session' }).click()
+  const link = await anna.getByLabel('Link to share').inputValue()
+
+  const other = await openPhone(browser, link)
+  await other.getByLabel('Your name').fill(' anna ')
+  await other.getByRole('button', { name: 'Join session' }).click()
+
+  const name = other.getByLabel('Your name')
+  await expect(name).toHaveAccessibleDescription('Someone in this session is already called Anna. Choose another name.')
+  await expect(name).toHaveAttribute('aria-invalid', 'true')
+  await expectAccessible(other)
+
+  const stranger = await openPhone(browser)
+  const joinForm = stranger.getByRole('region', { name: 'Join a session' })
+  await joinForm.getByLabel('Session code').fill('QQQQQ')
+  await joinForm.getByLabel('Your name').fill('Bo')
+  await joinForm.getByRole('button', { name: 'Join session' }).click()
+
+  await expect(joinForm.getByLabel('Session code'))
+    .toHaveAccessibleDescription('There is no session with the code QQQQQ. Check the code and try again.')
+  await expectAccessible(stranger)
+})
+
+test('a Session can be created with the keyboard alone', async ({ page }) => {
+  await page.goto('/')
+
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('region', { name: 'Start a new session' }).getByLabel('Your name')).toBeFocused()
+  await page.keyboard.type('Anna')
+  await page.keyboard.press('Enter')
+
+  await expect(waitingList(page)).toHaveText(['Anna (host, you)'])
+})
