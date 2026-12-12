@@ -61,6 +61,19 @@ describe('joining a Session', () => {
 })
 
 describe('typing names and codes', () => {
+  test('names with dotted and dotless i are distinct under default Unicode case folding', async () => {
+    const host = await server.connect()
+    const { code } = await host.create('Dilan')
+    const guest = await server.connect()
+
+    guest.send({ type: 'join', code, name: 'Dılan' })
+
+    expect(await guest.next()).toMatchObject({
+      type: 'session',
+      session: { players: [{ name: 'Dilan' }, { name: 'Dılan' }] }
+    })
+  })
+
   test('a code may be typed in lower case with spaces around it, and names are kept without surrounding spaces', async () => {
     const anna = await server.connect()
     const { code } = await anna.create('  Anna ')
@@ -76,12 +89,12 @@ describe('refusals', () => {
   test('an unknown code is refused with a clear message', async () => {
     const bo = await server.connect()
 
-    bo.send({ type: 'join', code: 'QQQQQ', name: 'Bo' })
+    bo.send({ type: 'join', code: 'IIIII', name: 'Bo' })
 
     expect(await bo.next('error')).toEqual({
       type: 'error',
       reason: 'unknown-session',
-      message: 'There is no session with the code QQQQQ. Check the code and try again.'
+      message: 'There is no session with the code IIIII. Check the code and try again.'
     })
   })
 
@@ -203,16 +216,5 @@ describe('refusals', () => {
 
     expect(response).toMatch(/^HTTP\/1\.1 404 /)
     expect(closed).toBe(true)
-  })
-})
-
-describe('sharing the HTTP server', () => {
-  test('another WebSocket endpoint on the same server, such as hot reload, still accepts connections', async () => {
-    await server.stop()
-    server = await startGameServer({ otherWebSocketPath: '/hot-reload' })
-
-    await server.connectTo('/hot-reload')
-
-    expect((await (await server.connect()).create('Bo')).players).toEqual([{ name: 'Bo', host: true }])
   })
 })

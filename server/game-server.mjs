@@ -1,24 +1,27 @@
 import { WebSocketServer } from 'ws'
 import { createSessions } from './sessions.mjs'
 
-// Adds the game's WebSocket endpoint to an HTTP server. Player devices
-// connect to it; this is the only interface they have to the game.
-export function attachGameServer (httpServer, { path = '/ws' } = {}) {
+// Owns upgrades on the public HTTP server. Vite supplies a separate,
+// non-listening HTTP server for hot reload in development.
+export function attachGameServer (httpServer, { hotReload } = {}) {
   const sessions = createSessions()
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 })
 
   const onUpgrade = (request, socket, head) => {
     // Compared as text: parsing a malformed request target would throw.
-    if (request.url.split('?')[0] === path) {
+    const path = request.url.split('?')[0]
+    const protocol = request.headers['sec-websocket-protocol']
+    if (path === '/ws') {
       wss.handleUpgrade(request, socket, head, ws => wss.emit('connection', ws))
-    } else if (httpServer.listenerCount('upgrade') === 1) {
-      // Nothing else on this server takes upgrades, as under `vite preview`: refuse
-      // and close, or the connection would stay open. Under `npm run serve` they
-      // are left to the other listeners, such as Vite's hot reload.
-      socket.on('error', () => {})
-      socket.once('finish', () => socket.destroy())
-      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+      return
     }
+    if (hotReload && path === hotReload.path && (protocol === 'vite-hmr' || protocol === 'vite-ping')) {
+      if (hotReload.server.emit('upgrade', request, socket, head)) return
+    }
+
+    socket.on('error', () => {})
+    socket.once('finish', () => socket.destroy())
+    socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
   }
   httpServer.on('upgrade', onUpgrade)
 

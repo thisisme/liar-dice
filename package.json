@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": "^22.13.0 || >=24.0.0"
+    "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
     "serve": "vite",
@@ -15,6 +15,7 @@
     "test:browser": "playwright test"
   },
   "dependencies": {
+    "unicode-case-folding": "1.1.2",
     "vue": "^3.5.47",
     "vuex": "^4.1.0",
     "ws": "^8.23.2"

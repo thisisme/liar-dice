@@ -1,20 +1,12 @@
 import { createServer } from 'node:http'
 import { connect as connectTcp } from 'node:net'
-import WebSocket, { WebSocketServer } from 'ws'
+import WebSocket from 'ws'
 import { attachGameServer } from '../../server/game-server.mjs'
 
-// Starts a game server on a free port, the same way the app does. With
-// otherWebSocketPath, another WebSocket endpoint shares the HTTP server, as
-// Vite's hot reload does under `npm run serve`; like Vite's, it handles only its own path.
-export async function startGameServer ({ otherWebSocketPath } = {}) {
+// Starts the game's WebSocket endpoint on a free port.
+export async function startGameServer () {
   const httpServer = createServer()
   const gameServer = attachGameServer(httpServer)
-  const other = new WebSocketServer({ noServer: true })
-  if (otherWebSocketPath) {
-    httpServer.on('upgrade', (request, socket, head) => {
-      if (request.url === otherWebSocketPath) other.handleUpgrade(request, socket, head, ws => ws.on('error', () => {}))
-    })
-  }
   const sockets = new Set()
   httpServer.on('connection', socket => {
     sockets.add(socket)
@@ -42,14 +34,6 @@ export async function startGameServer ({ otherWebSocketPath } = {}) {
         socket.on('end', () => { clearTimeout(timer); socket.destroy(); resolve({ response, closed: true }) })
       })
     },
-    // Connects a WebSocket client to another path on the same HTTP server.
-    connectTo (path) {
-      return new Promise((resolve, reject) => {
-        const socket = new WebSocket(`ws://127.0.0.1:${httpServer.address().port}${path}`)
-        socket.once('open', () => { socket.close(); resolve() })
-        socket.once('error', reject)
-      })
-    },
     // Connects a player device: it sends and receives the messages a browser does.
     async connect () {
       const device = await connectDevice(url)
@@ -59,21 +43,20 @@ export async function startGameServer ({ otherWebSocketPath } = {}) {
     async stop () {
       devices.forEach(device => device.close())
       gameServer.close()
-      other.close()
       sockets.forEach(socket => socket.destroy())
       await new Promise(resolve => httpServer.close(resolve))
     }
   }
 }
 
-function connectDevice (url) {
-  const socket = new WebSocket(url)
+export function connectDevice (url) {
+  const socket = new WebSocket(url, { handshakeTimeout: 1000 })
   const received = []
   const waiting = []
 
   socket.on('message', data => {
     const message = JSON.parse(data)
-    const index = waiting.findIndex(w => w.type === message.type)
+    const index = waiting.findIndex(w => !w.type || w.type === message.type)
     if (index > -1) {
       waiting.splice(index, 1)[0].resolve(message)
     } else {
@@ -85,9 +68,9 @@ function connectDevice (url) {
     send (message) {
       socket.send(JSON.stringify(message))
     },
-    // Resolves with the next message of this type, received or still to come.
+    // Resolves with the next message, optionally of a particular type.
     next (type) {
-      const index = received.findIndex(m => m.type === type)
+      const index = received.findIndex(m => !type || m.type === type)
       if (index > -1) return Promise.resolve(received.splice(index, 1)[0])
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error(`No "${type}" message arrived`)), 1000)

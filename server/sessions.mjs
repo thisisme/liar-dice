@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto'
+import { caseFold } from 'unicode-case-folding'
 
 // Letters only, without I and O, so a code is easy to read out and type.
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -6,13 +7,10 @@ const CODE_LENGTH = 5
 const MAX_PLAYERS = 8
 const MAX_NAME_LENGTH = 20
 
-// Names are unique within a Session, ignoring case and surrounding spaces.
-// JavaScript has no Unicode case folding. Lower, upper, then lower case again
-// gives every case form of a name the same key, including letters whose case
-// mapping goes one way only: Σ, σ and ς; ß, ẞ and SS. NFKC matches look-alike
-// forms such as ｆｕｌｌ width, before and after the case mapping.
+// Names are already trimmed. Normalize compatibility forms such as full-width
+// letters and use Unicode's locale-independent case folding for comparison.
 function sameNameKey (name) {
-  return name.trim().normalize('NFKC').toLowerCase().toUpperCase().toLowerCase().normalize('NFKC')
+  return caseFold(name.normalize('NFKC')).normalize('NFKC')
 }
 
 // All Sessions, held in memory only.
@@ -79,7 +77,8 @@ export function createSessions () {
     if (session.players.length >= MAX_PLAYERS) {
       return refuse(device, 'session-full', 'This session already has eight players.')
     }
-    const sameName = session.players.find(player => sameNameKey(player.name) === sameNameKey(name))
+    const nameKey = sameNameKey(name)
+    const sameName = session.players.find(player => sameNameKey(player.name) === nameKey)
     if (sameName) {
       return refuse(device, 'name-taken', `Someone in this session is already called ${sameName.name}. Choose another name.`)
     }

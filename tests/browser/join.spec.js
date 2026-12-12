@@ -35,7 +35,7 @@ test('one player creates a Session, a second joins by link and a third by code',
   await anna.getByRole('button', { name: 'Create session' }).click()
 
   await expect(anna.getByRole('heading', { name: 'Waiting for players' })).toBeVisible()
-  await expect(waitingList(anna)).toHaveText(['Anna (host, you)'])
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
   const link = await anna.getByLabel('Link to share').inputValue()
   const code = new URL(link).searchParams.get('code')
   expect(code).toMatch(/^[A-Z]{5}$/)
@@ -46,11 +46,11 @@ test('one player creates a Session, a second joins by link and a third by code',
   const bo = await openPhone(browser, link)
   await expect(bo.getByRole('heading', { name: `Join session ${code}` })).toBeVisible()
   await expectAccessible(bo)
-  await bo.getByLabel('Your name').fill('Bo')
+  await bo.getByLabel('Your name').fill('Anna (host)')
   await bo.getByRole('button', { name: 'Join session' }).click()
 
-  await expect(waitingList(bo)).toHaveText(['Anna (host)', 'Bo (you)'])
-  await expect(waitingList(anna)).toHaveText(['Anna (host, you)', 'Bo'])
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Anna (host) (you)'])
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Anna (host)'])
 
   const cleo = await openPhone(browser)
   const joinForm = cleo.getByRole('region', { name: 'Join a session' })
@@ -58,9 +58,11 @@ test('one player creates a Session, a second joins by link and a third by code',
   await joinForm.getByLabel('Your name').fill('Cleo')
   await joinForm.getByRole('button', { name: 'Join session' }).click()
 
-  await expect(waitingList(cleo)).toHaveText(['Anna (host)', 'Bo', 'Cleo (you)'])
-  await expect(waitingList(anna)).toHaveText(['Anna (host, you)', 'Bo', 'Cleo'])
-  await expect(waitingList(bo)).toHaveText(['Anna (host)', 'Bo (you)', 'Cleo'])
+  await expect(waitingList(cleo).nth(0).getByText('Host', { exact: true })).toBeVisible()
+  await expect(waitingList(cleo).nth(1).getByText('Host', { exact: true })).toHaveCount(0)
+  await expect(waitingList(cleo)).toHaveText(['Anna Host', 'Anna (host)', 'Cleo (you)'])
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Anna (host)', 'Cleo'])
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Anna (host) (you)', 'Cleo'])
 })
 
 test('a refused join explains why, next to the field', async ({ browser }) => {
@@ -81,12 +83,12 @@ test('a refused join explains why, next to the field', async ({ browser }) => {
 
   const stranger = await openPhone(browser)
   const joinForm = stranger.getByRole('region', { name: 'Join a session' })
-  await joinForm.getByLabel('Session code').fill('QQQQQ')
+  await joinForm.getByLabel('Session code').fill('IIIII')
   await joinForm.getByLabel('Your name').fill('Bo')
   await joinForm.getByRole('button', { name: 'Join session' }).click()
 
   await expect(joinForm.getByLabel('Session code'))
-    .toHaveAccessibleDescription('There is no session with the code QQQQQ. Check the code and try again.')
+    .toHaveAccessibleDescription('There is no session with the code IIIII. Check the code and try again.')
   await expectAccessible(stranger)
 })
 
@@ -98,16 +100,16 @@ test('a link to a Session that does not exist explains why and lets the player t
   const link = await anna.getByLabel('Link to share').inputValue()
   const code = new URL(link).searchParams.get('code')
 
-  const bo = await openPhone(browser, '/?code=QQQQQ')
+  const bo = await openPhone(browser, '/?code=IIIII')
   await bo.getByLabel('Your name').fill('Bo')
   await bo.getByRole('button', { name: 'Join session' }).click()
 
   const joinForm = bo.getByRole('region', { name: 'Join a session' })
   const codeField = joinForm.getByLabel('Session code')
-  const message = 'There is no session with the code QQQQQ. Check the code and try again.'
+  const message = 'There is no session with the code IIIII. Check the code and try again.'
   await expect(codeField).toHaveAccessibleDescription(message)
   await expect(codeField).toBeFocused()
-  await expect(codeField).toHaveValue('QQQQQ')
+  await expect(codeField).toHaveValue('IIIII')
   await expect(bo.getByRole('alert')).toHaveText(message)
   await expect(joinForm.getByLabel('Your name')).toHaveValue('Bo')
   await expectAccessible(bo)
@@ -116,7 +118,7 @@ test('a link to a Session that does not exist explains why and lets the player t
   await codeField.fill(code)
   await joinForm.getByRole('button', { name: 'Join session' }).click()
 
-  await expect(waitingList(bo)).toHaveText(['Anna (host)', 'Bo (you)'])
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
 })
 
 test('a Session can be created with the keyboard alone', async ({ page }) => {
@@ -127,7 +129,7 @@ test('a Session can be created with the keyboard alone', async ({ page }) => {
   await page.keyboard.type('Anna')
   await page.keyboard.press('Enter')
 
-  await expect(waitingList(page)).toHaveText(['Anna (host, you)'])
+  await expect(waitingList(page)).toHaveText(['Anna (you) Host'])
 })
 
 test('a refusal is read out even when the field already has focus', async ({ page }) => {
@@ -159,7 +161,7 @@ test.describe('at 320 CSS pixels wide', () => {
     await startForm.getByLabel('Your name').fill('W'.repeat(20))
     await startForm.getByRole('button', { name: 'Create session' }).click()
 
-    await expect(waitingList(host)).toHaveText([`${'W'.repeat(20)} (host, you)`])
+    await expect(waitingList(host)).toHaveText([`${'W'.repeat(20)} (you) Host`])
     await expectFitsScreen(host)
   })
 })

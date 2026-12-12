@@ -16,7 +16,10 @@
 
     <h2 id="players-heading">Players</h2>
     <ol aria-labelledby="players-heading" class="players">
-      <li v-for="(player, index) in session.players" :key="player.name">{{ describe(player, index) }}</li>
+      <li v-for="(player, index) in session.players" :key="player.name">
+        {{ player.name }}{{ index === you ? ' (you)' : '' }}
+        <strong v-if="player.host" class="host-label">Host</strong>
+      </li>
     </ol>
     <p>{{ session.players.length }} of 8 places taken.</p>
 
@@ -35,6 +38,9 @@ export default {
   computed: {
     session () {
       return this.$store.state.session.session
+    },
+    you () {
+      return this.$store.state.session.you
     },
     link () {
       return `${location.origin}/?code=${this.session.code}`
@@ -55,12 +61,6 @@ export default {
     this.$refs.heading.focus()
   },
   methods: {
-    describe (player, index) {
-      const tags = []
-      if (player.host) tags.push('host')
-      if (index === this.$store.state.session.you) tags.push('you')
-      return tags.length ? `${player.name} (${tags.join(', ')})` : player.name
-    },
     async copyLink () {
       try {
         await navigator.clipboard.writeText(this.link)
@@ -73,3 +73,13 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+.host-label {
+  margin-inline-start: 0.25em;
+  padding-inline: 0.3em;
+  border: 1px solid currentColor;
+  border-radius: 0.25em;
+  font-size: 0.875em;
+}
+</style>
