@@ -1,6 +1,6 @@
 import { createStore } from 'vuex'
-import game from './game'
+import session from './session'
 
 export default createStore({
-  modules: { game }
+  modules: { session }
 })

@@ -3,7 +3,7 @@ import pluginVue from 'eslint-plugin-vue'
 import globals from 'globals'
 
 export default [
-  { ignores: ['dist/', '.claude/'] },
+  { ignores: ['dist/', '.claude/', 'test-results/', 'playwright-report/'] },
   ...neostandard(),
   ...pluginVue.configs['flat/essential'],
   {
@@ -14,5 +14,10 @@ export default [
       // Component names predate this rule
       'vue/multi-word-component-names': 'off'
     }
+  },
+  {
+    // The game server, tests and tool configuration run in Node
+    files: ['server/**', 'tests/**', '*.config.{js,mjs}'],
+    languageOptions: { globals: globals.node }
   }
 ]

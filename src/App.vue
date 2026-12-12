@@ -1,60 +1,184 @@
 <!-- No wrapper element: Vue 3 mounts inside #app from index.html, which the styles below target. -->
 <template>
-  <h1>Turn {{ getTurn() }}</h1>
-  <h2>{{ getCurrentPlayerName() }} is playing</h2>
-  <button @click="next()" class="btn">Next person</button>
-  <button @click="newRound()" class="btn">New round</button>
-  <TheDices :currentPlayer="currentPlayer" />
+  <p v-if="connectionLost" class="banner" role="alert">
+    The connection to the game was lost. Reload the page to connect again.
+  </p>
+  <WaitingList v-if="joined" />
+  <FrontPage v-else />
 </template>
 
 <script>
-import TheDices from './components/TheDices.vue'
+import FrontPage from './components/FrontPage.vue'
+import WaitingList from './components/WaitingList.vue'
 
 export default {
   name: 'app',
-  components: {
-    TheDices
-  },
-  data () {
-    return {
-      currentPlayer: 0
+  components: { FrontPage, WaitingList },
+  computed: {
+    joined () {
+      return this.$store.state.session.session !== null
+    },
+    connectionLost () {
+      return this.$store.state.session.connectionLost
     }
   },
-  methods: {
-    getTurn () {
-      return this.$store.getters['game/turn']
-    },
-    getCurrentPlayerName () {
-      return this.$store.getters['game/player'](this.currentPlayer).name
-    },
-    next () {
-      let currentPlayer = this.currentPlayer + 1
-      if (currentPlayer === this.$store.getters['game/players'].length) {
-        currentPlayer = 0
-        this.$store.commit('game/turn')
+  watch: {
+    joined: {
+      immediate: true,
+      handler (joined) {
+        document.title = joined ? "Waiting for players – Liar's Dice" : "Liar's Dice"
       }
-      this.$store.commit('game/setCurrentPlayer', { currentPlayer })
-      this.currentPlayer = currentPlayer
     }
+  },
+  created () {
+    this.$store.dispatch('session/connect')
   }
 }
 </script>
 
 <style lang="scss">
-#app {
-  font-family: 'Avenir', Helvetica, Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-align: center;
-  color: #2c3e50;
-  margin-top: 60px;
+$text: #1b1b1b;
+$background: #f7f5f0;
+$accent: #1f4e8c;
+$error: #a4161a;
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
-.btn {
-  padding: 0.5rem;
+
+body {
+  margin: 0;
+  background: $background;
+  color: $text;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+  // Names and codes come from players: let any of them wrap on a narrow screen.
+  overflow-wrap: anywhere;
+}
+
+#app {
+  max-width: 30rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+h1 {
+  font-size: 1.75rem;
+  margin: 0.5rem 0 1rem;
+}
+
+h2 {
+  font-size: 1.25rem;
+  margin: 1.5rem 0 0.5rem;
+}
+
+section + section {
+  margin-top: 2rem;
+  border-top: 1px solid #8a8a8a;
+}
+
+a {
+  color: $accent;
+}
+
+:focus-visible {
+  outline: 3px solid $accent;
+  outline-offset: 2px;
+}
+
+// Headings take focus only so a new screen is read from the top; they are not controls.
+[tabindex='-1']:focus {
+  outline: none;
+}
+
+.field {
+  margin-bottom: 1rem;
+
+  label {
+    display: block;
+    font-weight: 600;
+  }
+
+  input {
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.5rem;
+    border: 2px solid #595959;
+    border-radius: 0.25rem;
+    background: #fff;
+    color: $text;
+    // 16px or more stops iOS Safari zooming into the field
+    font: inherit;
+  }
+
+  input[aria-invalid='true'] {
+    border-color: $error;
+  }
+}
+
+.code-input {
   text-transform: uppercase;
-  background-color: purple;
-  color: white;
-  margin: 1rem;
+  letter-spacing: 0.15em;
+}
+
+.field-error,
+.form-error {
+  margin: 0.25rem 0 0;
+  color: $error;
+  font-weight: 600;
+}
+
+.form-error {
+  margin-bottom: 1rem;
+}
+
+button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1.25rem;
   border: none;
+  border-radius: 0.25rem;
+  background: $accent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.code-line {
+  margin: 1rem 0;
+}
+
+.code {
+  display: block;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 2rem;
+  letter-spacing: 0.2em;
+}
+
+.players {
+  padding-left: 1.5rem;
+  font-size: 1.125rem;
+}
+
+.banner {
+  margin: 0 0 1rem;
+  padding: 0.75rem;
+  border: 2px solid $error;
+  border-radius: 0.25rem;
+  background: #fff;
+  color: $error;
+  font-weight: 600;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 </style>
