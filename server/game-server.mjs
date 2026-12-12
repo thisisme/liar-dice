@@ -7,11 +7,18 @@ export function attachGameServer (httpServer, { path = '/ws' } = {}) {
   const sessions = createSessions()
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 })
 
-  // Other upgrade requests, such as Vite's hot reload, are left alone.
   const onUpgrade = (request, socket, head) => {
     // Compared as text: parsing a malformed request target would throw.
-    if (request.url.split('?')[0] !== path) return
-    wss.handleUpgrade(request, socket, head, ws => wss.emit('connection', ws))
+    if (request.url.split('?')[0] === path) {
+      wss.handleUpgrade(request, socket, head, ws => wss.emit('connection', ws))
+    } else if (httpServer.listenerCount('upgrade') === 1) {
+      // Nothing else on this server takes upgrades, as under `vite preview`: refuse
+      // and close, or the connection would stay open. Under `npm run serve` they
+      // are left to the other listeners, such as Vite's hot reload.
+      socket.on('error', () => {})
+      socket.once('finish', () => socket.destroy())
+      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+    }
   }
   httpServer.on('upgrade', onUpgrade)
 

@@ -103,6 +103,16 @@ export default {
     error (error) {
       this.announcement = ''
       if (!error) return
+      // The link's Session does not exist, as with an old link after the server
+      // restarted. The invite form has no code to correct, so show the front page
+      // with the code and name kept, and the refusal next to the code there.
+      if (error.form === 'join-link' && error.field === 'code') {
+        this.code = this.linkCode
+        this.names.join = this.names.link
+        this.linkCode = null
+        this.$store.commit('session/refused', { ...error, form: 'join' })
+        return
+      }
       this.$nextTick(() => {
         this.announcement = error.message
         if (error.field) this.$refs[`${error.form}-${error.field}`]?.focus()

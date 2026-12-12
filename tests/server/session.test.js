@@ -99,12 +99,16 @@ describe('refusals', () => {
     })
   })
 
-  test('names that differ only by Unicode case are refused, such as Σ and ς', async () => {
+  test.each([
+    ['Σ', 'ς'],
+    ['ß', 'ẞ'],
+    ['ẞ', 'ss']
+  ])('names that differ only by Unicode case are refused: %s and %s', async (first, second) => {
     const host = await server.connect()
-    const { code } = await host.create('Σ')
+    const { code } = await host.create(first)
     const other = await server.connect()
 
-    other.send({ type: 'join', code, name: 'ς' })
+    other.send({ type: 'join', code, name: second })
 
     expect(await other.next('error')).toMatchObject({ reason: 'name-taken' })
   })
@@ -177,17 +181,37 @@ describe('refusals', () => {
     expect(createError).toEqual(expected)
   })
 
-  test('an oversized message from one device does not stop the server for others', async () => {
+  test('an oversized message closes that connection and does not stop the server for others', async () => {
     const flooder = await server.connect()
 
     flooder.send({ type: 'create', name: 'x'.repeat(10000) })
-    await new Promise(resolve => setTimeout(resolve, 100))
 
+    // 1009: the message is too big.
+    expect(await flooder.closed()).toBe(1009)
     expect((await (await server.connect()).create('Bo')).players).toEqual([{ name: 'Bo', host: true }])
   })
 
-  test('a malformed upgrade request does not stop the server', async () => {
-    await server.sendRawUpgrade('//')
+  test('a malformed upgrade request is refused and does not stop the server', async () => {
+    const { closed } = await server.sendRawUpgrade('//')
+
+    expect(closed).toBe(true)
+    expect((await (await server.connect()).create('Bo')).players).toEqual([{ name: 'Bo', host: true }])
+  })
+
+  test('an upgrade request for any other path is refused and the connection closed', async () => {
+    const { response, closed } = await server.sendRawUpgrade('/elsewhere')
+
+    expect(response).toMatch(/^HTTP\/1\.1 404 /)
+    expect(closed).toBe(true)
+  })
+})
+
+describe('sharing the HTTP server', () => {
+  test('another WebSocket endpoint on the same server, such as hot reload, still accepts connections', async () => {
+    await server.stop()
+    server = await startGameServer({ otherWebSocketPath: '/hot-reload' })
+
+    await server.connectTo('/hot-reload')
 
     expect((await (await server.connect()).create('Bo')).players).toEqual([{ name: 'Bo', host: true }])
   })

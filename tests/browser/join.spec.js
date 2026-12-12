@@ -90,6 +90,35 @@ test('a refused join explains why, next to the field', async ({ browser }) => {
   await expectAccessible(stranger)
 })
 
+test('a link to a Session that does not exist explains why and lets the player type another code', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const startForm = anna.getByRole('region', { name: 'Start a new session' })
+  await startForm.getByLabel('Your name').fill('Anna')
+  await startForm.getByRole('button', { name: 'Create session' }).click()
+  const link = await anna.getByLabel('Link to share').inputValue()
+  const code = new URL(link).searchParams.get('code')
+
+  const bo = await openPhone(browser, '/?code=QQQQQ')
+  await bo.getByLabel('Your name').fill('Bo')
+  await bo.getByRole('button', { name: 'Join session' }).click()
+
+  const joinForm = bo.getByRole('region', { name: 'Join a session' })
+  const codeField = joinForm.getByLabel('Session code')
+  const message = 'There is no session with the code QQQQQ. Check the code and try again.'
+  await expect(codeField).toHaveAccessibleDescription(message)
+  await expect(codeField).toBeFocused()
+  await expect(codeField).toHaveValue('QQQQQ')
+  await expect(bo.getByRole('alert')).toHaveText(message)
+  await expect(joinForm.getByLabel('Your name')).toHaveValue('Bo')
+  await expectAccessible(bo)
+  await expectFitsScreen(bo)
+
+  await codeField.fill(code)
+  await joinForm.getByRole('button', { name: 'Join session' }).click()
+
+  await expect(waitingList(bo)).toHaveText(['Anna (host)', 'Bo (you)'])
+})
+
 test('a Session can be created with the keyboard alone', async ({ page }) => {
   await page.goto('/')
 
