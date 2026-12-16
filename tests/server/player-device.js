@@ -57,7 +57,7 @@ export function connectDevice (url, options) {
 
   socket.on('message', data => {
     const message = JSON.parse(data)
-    if (message.type === 'session') device.key = message.key
+    if (message.type === 'session') Object.assign(device, { key: message.key, claim: message.claim })
     const index = waiting.findIndex(w => !w.type || w.type === message.type)
     if (index > -1) {
       waiting.splice(index, 1)[0].resolve(message)
@@ -69,6 +69,8 @@ export function connectDevice (url, options) {
   const device = {
     // What this device needs to get its seat back, as a browser would keep it.
     key: null,
+    // Which opening of the link this device got its seat by.
+    claim: null,
     send (message) {
       socket.send(JSON.stringify(message))
     },
@@ -91,9 +93,9 @@ export function connectDevice (url, options) {
       return (await device.next('session')).session
     },
     // Opens the link of a Session, with the key of a seat if this browser has one.
-    // Resolves with the server's answer.
-    open (code, key) {
-      device.send({ type: 'open', code, key })
+    // With a claim it is a page that connects again by itself. Resolves with the answer.
+    open (code, key, claim) {
+      device.send({ type: 'open', code, key, claim })
       return device.next()
     },
     // Resolves with the close code once the connection has closed.
@@ -105,6 +107,10 @@ export function connectDevice (url, options) {
     },
     close () {
       socket.close()
+    },
+    // Stops taking notice of the server, which so cannot finish closing the connection.
+    freeze () {
+      socket.pause()
     }
   }
   const closedWith = new Promise(resolve => socket.once('close', code => resolve(code)))

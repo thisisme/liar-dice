@@ -27,6 +27,14 @@ async function disconnect (device) {
   await device.closed()
 }
 
+// Resolves once the server has handled what happened before, such as a closed connection.
+async function served (server) {
+  const device = await server.connect()
+  device.send({ type: 'ping' })
+  await device.next()
+  await disconnect(device)
+}
+
 describe('coming back', () => {
   test('a player who returns in the waiting list has the same place, and the others see them leave and return', async () => {
     const { server, code, devices: [anna, bo, cleo] } = await startSession('Anna', 'Bo', 'Cleo')
@@ -112,7 +120,7 @@ describe('coming back', () => {
     const { server, code } = await startSession('Anna')
     const device = await server.connect()
 
-    for (const message of [{ type: 'open' }, { type: 'open', code: 5 }, { type: 'open', code, key: 5 }, { type: 'open', code, key: null }]) {
+    for (const message of [{ type: 'open' }, { type: 'open', code: 5 }, { type: 'open', code, key: 5 }, { type: 'open', code, key: null }, { type: 'open', code, claim: 'x' }]) {
       device.send(message)
       expect(await device.next()).toMatchObject({ type: 'error', reason: 'bad-request' })
     }
@@ -133,6 +141,42 @@ describe('coming back', () => {
     second.send({ type: 'start', counters: 3 })
     expect((await second.next()).session.game).toBeDefined()
     expect((await bo.next()).session.game).toBeDefined()
+  })
+
+  test('what the first device still sends after that is ignored', async () => {
+    const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+    anna.freeze()
+    const second = await server.connect()
+    await second.open(code, anna.key)
+    await bo.next('session')
+
+    anna.send({ type: 'open', code, key: anna.key })
+    anna.send({ type: 'start', counters: 3 })
+    await served(server)
+
+    // The second device has the seat, and no Game has started.
+    const answer = await second.open(code, anna.key)
+    expect(answer).toMatchObject({ type: 'session', you: 0 })
+    expect(answer.session.game).toBeUndefined()
+    second.send({ type: 'start', counters: 3 })
+    expect((await second.next()).session.game).toBeDefined()
+    expect((await bo.next()).session.game).toBeDefined()
+  })
+
+  test('a page that connects again by itself gets its seat back, but not from a page opened later', async () => {
+    const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+    await disconnect(bo)
+    await anna.next('session')
+    const again = await server.connect()
+    expect(await again.open(code, bo.key, bo.claim)).toMatchObject({ type: 'session', you: 1, claim: bo.claim })
+    await disconnect(again)
+    const later = await server.connect()
+    expect(await later.open(code, bo.key)).toMatchObject({ type: 'session', you: 1 })
+
+    const first = await server.connect()
+    expect(await first.open(code, bo.key, bo.claim)).toEqual({ type: 'replaced' })
+
+    expect(await later.open(code, bo.key)).toMatchObject({ type: 'session', you: 1 })
   })
 
   test('a device has one seat only, even with the key of another', async () => {
@@ -185,6 +229,20 @@ describe('the Host role', () => {
     expect(await annaAgain.next()).toMatchObject({ type: 'error', reason: 'host-required' })
     cleo.send({ type: 'start', counters: 3 })
     expect((await cleo.next()).session.game).toBeDefined()
+  })
+
+  test('passes on when the Host returns before the server has finished closing the connection', async () => {
+    const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+    anna.close()
+    anna.freeze()
+    await served(server)
+
+    const { session } = await (await server.connect()).open(code, anna.key)
+
+    expect(hosts(session)).toEqual(['Bo'])
+    expect(disconnected(session)).toEqual([])
+    expect(disconnected((await bo.next('session')).session)).toEqual(['Anna'])
+    expect(hosts((await bo.next('session')).session)).toEqual(['Bo'])
   })
 
   test('goes round from the last player in order to the first', async () => {
@@ -306,12 +364,4 @@ describe('time', () => {
     const { session } = await anna.next('session')
     expect(disconnected(session)).toEqual(['Bo'])
   })
-
-  // Resolves once the server has handled what happened before, such as a closed connection.
-  async function served (server) {
-    const device = await server.connect()
-    device.send({ type: 'ping' })
-    await device.next()
-    await disconnect(device)
-  }
 })

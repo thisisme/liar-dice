@@ -21,14 +21,18 @@ const GAME_MESSAGES = {
 }
 
 // A player as they join a Session. Only their own device is sent the key, which gives
-// them their seat back on another connection.
-const newPlayer = (name, device) => ({ name, device, key: randomBytes(16).toString('base64url'), gamesWon: 0 })
+// them their seat back on another connection. The claim counts the pages that had the
+// seat: the latest one has it.
+const newPlayer = (name, device) => ({ name, device, key: randomBytes(16).toString('base64url'), claim: 1, gamesWon: 0 })
 
 function hasOnly (message, fields) {
   return Object.keys(message).every(key => fields.includes(key))
 }
 
-const isOpenRequest = ({ code, key }) => typeof code === 'string' && (key === undefined || typeof key === 'string')
+function isOpenRequest ({ code, key, claim }) {
+  return typeof code === 'string' && ['undefined', 'string'].includes(typeof key) &&
+    (claim === undefined || Number.isInteger(claim))
+}
 
 // Names are already trimmed. Normalize compatibility forms such as full-width
 // letters and use Unicode's locale-independent case folding for comparison.
@@ -87,8 +91,8 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
 
   // A player gets the Session as they may see it, and is told which player they are.
   function sendTo (session, you) {
-    const { device, key } = session.players[you]
-    device.send({ type: 'session', session: viewFor(session, you), you, key })
+    const { device, key, claim } = session.players[you]
+    device.send({ type: 'session', session: viewFor(session, you), you, key, claim })
   }
 
   // A Host who is not connected passes the role to the next connected player in order.
@@ -143,7 +147,8 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     update(session)
   }
 
-  // A device opens the link of a Session: back to its seat, or else free to join.
+  // A device opens the link of a Session: back to its seat, or else free to join. A page
+  // that connects again by itself sends the claim it had.
   function open (device, message) {
     const code = message.code.trim().toUpperCase()
     const session = sessions.get(code)
@@ -155,9 +160,12 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     const player = session.players[you]
     if (player.device === device) return sendTo(session, you)
     if (seated.has(device)) return refuseSecondSeat(device)
-    // The latest device has the seat. The one before may be the same phone on a
-    // connection that has not been noticed to be lost, or another tab.
+    if (message.claim === undefined) player.claim++
+    else if (message.claim !== player.claim) return device.send({ type: 'replaced' })
+    // The device before may be the same phone on a connection that has not been noticed
+    // to be lost, or another tab. If it is closing already, the player did disconnect.
     const before = player.device
+    if (!before.connected) leave(before)
     player.device = device
     seated.set(device, session)
     seated.delete(before)
@@ -166,8 +174,10 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     update(session)
   }
 
+  // Takes note, once, that a device is no longer connected.
   function leave (device) {
     const session = seated.get(device)
+    seated.delete(device)
     // "Play again" may have left this player out already.
     if (session?.players.some(player => player.device === device)) update(session)
   }
@@ -214,7 +224,6 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   }
 
   return {
-    // Takes note that a player device is no longer connected.
     leave,
 
     // Handles one message from a player device. Anything malformed is refused.

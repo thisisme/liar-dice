@@ -5,8 +5,9 @@ const LAST_RETRY_AFTER = 16000
 const ANSWER_WITHIN = 8000
 
 // The device's connection to the game server, which is opened again whenever it is lost.
-// Messages sent before it first opens are queued.
-export function openConnection ({ onOpen, onMessage, onLost }) {
+// The server answers every message. `greeting` gives the first one for each connection, or
+// nothing. Messages sent before it first opens are queued.
+export function openConnection ({ greeting, onMessage, onLost }) {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
   const queue = []
   // The connection in use, or null while waiting to try again.
@@ -22,9 +23,8 @@ export function openConnection ({ onOpen, onMessage, onLost }) {
     socket = current
     expectAnswer()
     listen('open', () => {
-      clearTimeout(timer)
-      onOpen()
-      queue.splice(0).forEach(data => socket.send(data))
+      ask(greeting() ?? { type: 'ping' })
+      queue.splice(0).forEach(ask)
     })
     listen('message', event => {
       clearTimeout(timer)
@@ -32,6 +32,11 @@ export function openConnection ({ onOpen, onMessage, onLost }) {
       onMessage(JSON.parse(event.data))
     })
     listen('close', lose)
+  }
+
+  function ask (message) {
+    socket.send(JSON.stringify(message))
+    expectAnswer()
   }
 
   function expectAnswer () {
@@ -61,8 +66,7 @@ export function openConnection ({ onOpen, onMessage, onLost }) {
       clearTimeout(timer)
       connect()
     } else if (socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: 'ping' }))
-      expectAnswer()
+      ask({ type: 'ping' })
     }
   }
 
@@ -72,12 +76,8 @@ export function openConnection ({ onOpen, onMessage, onLost }) {
 
   return {
     send (message) {
-      const data = JSON.stringify(message)
-      if (socket?.readyState === WebSocket.OPEN) {
-        socket.send(data)
-      } else {
-        queue.push(data)
-      }
+      if (socket?.readyState === WebSocket.OPEN) ask(message)
+      else queue.push(message)
     },
     // Closes the connection for good.
     stop () {

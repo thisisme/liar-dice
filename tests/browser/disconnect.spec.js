@@ -317,3 +317,112 @@ test('a page waits longer each time the server does not answer, and at once when
   expect(attempts).toBe(8)
   await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
 })
+
+test('a page that gets no answer while opening its link, or coming back, connects again', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser, 'about:blank')
+  await bo.clock.install()
+  let silent = true
+  let open = []
+  await bo.routeWebSocket('**/ws', route => {
+    open.push(route)
+    if (silent) return route.onMessage(() => {})
+    const server = route.connectToServer()
+    open.push(server)
+  })
+
+  await bo.goto(link)
+  await expect(bo.getByText(/^Opening session [A-Z]{5}…$/)).toBeVisible()
+  await expectEveryScreenGood(bo)
+  await bo.clock.runFor(8000)
+  await expect(bo.getByRole('alert').first()).toHaveText(LOST)
+  silent = false
+  await bo.clock.runFor(1000)
+  await bo.getByLabel('Your name').fill('Bo')
+  await button(bo, 'Join session').click()
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+
+  // Until the server has answered, the screen may be out of date: it still counts as lost.
+  silent = true
+  await Promise.all(open.map(end => end.close()))
+  open = []
+  await expect(bo.getByText(LOST)).toBeVisible()
+  await bo.clock.runFor(1000)
+  await expect.poll(() => open.length).toBe(1)
+  await expect(bo.getByText(LOST)).toBeVisible()
+  silent = false
+  await bo.clock.runFor(8000 + 2000)
+  await expect(bo.getByText(LOST)).toHaveCount(0)
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
+})
+
+test('a tab that was offline leaves the seat to the tab the player opened since', async ({ browser }) => {
+  const first = await openPhone(browser)
+  const connection = await controlConnection(first)
+  const link = await createSession(first, 'Anna')
+  await connection.cut()
+  await expect(first.getByText(LOST)).toBeVisible()
+  const second = await first.context().newPage()
+  await second.goto(link)
+  await expect(waitingList(second)).toHaveText(['Anna (you) Host'])
+
+  connection.restore()
+
+  await expect(first.getByRole('alert').first())
+    .toHaveText('You opened this session in another tab or window. Reload this page to play here instead.')
+  await expect(second.locator('.banner')).toHaveCount(0)
+})
+
+test('a tab whose seat is gone does not cost a newer tab its own', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [PAIR_OF_TENS], { counters: 1 })
+  await button(anna, 'Roll the dice').click()
+  await anna.getByLabel('Hand', { exact: true }).selectOption('Five of a kind')
+  await button(anna, 'Announce').click()
+  const old = await (await closeAndOpen(bo, link)).open()
+  const connection = await controlConnection(old)
+  await old.reload()
+  await button(old, 'Challenge').click()
+  await expect(turnHeading(anna)).toHaveText('Bo wins the game')
+  await connection.cut()
+  await expect(counters(anna).nth(1)).toContainText('Disconnected')
+  await button(anna, 'Play again').click()
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
+  const newer = await old.context().newPage()
+  await join(newer, link, 'Bo')
+
+  connection.restore()
+  await expect(old.getByLabel('Your name'))
+    .toHaveAccessibleDescription('You no longer have a place in this session. Type a name to join again.')
+
+  await newer.reload()
+  await expect(waitingList(newer)).toHaveText(['Anna Host', 'Bo (you)'])
+})
+
+test('when the answer to an action is lost, focus goes on from the Round once the player is back', async ({ browser, baseURL }) => {
+  const { anna, link } = await startGame(browser, baseURL, [PAIR_OF_TENS])
+  const again = await (await closeAndOpen(anna, link)).open()
+  let lose = true
+  await again.routeWebSocket('**/ws', route => {
+    const server = route.connectToServer()
+    let lost = false
+    route.onMessage(message => {
+      server.send(message)
+      if (lose && JSON.parse(message).type === 'announce') {
+        lose = false
+        lost = true
+      }
+    })
+    server.onMessage(async message => {
+      if (!lost) return route.send(message)
+      await Promise.all([route.close(), server.close()])
+    })
+  })
+  await again.reload()
+  await button(again, 'Roll the dice').click()
+  await button(again, 'Announce').focus()
+  await again.keyboard.press('Enter')
+
+  await expect(turnHeading(again)).toHaveText("Bo's turn")
+  await expect(turnHeading(again)).toBeFocused()
+})

@@ -47,6 +47,8 @@ export default {
     you: null,
     // What gets this device its seat back after a lost connection.
     key: null,
+    // Which opening of the link this is. A tab opened later has a higher one, and the seat.
+    claim: null,
     // The form that was last sent, so a refusal is shown next to it.
     form: null,
     // True while the server has not answered the last form. Only one form is
@@ -64,11 +66,12 @@ export default {
       state.pending = true
       state.error = null
     },
-    session (state, { session, you, key }) {
+    session (state, { session, you, key, claim }) {
       state.opening = false
       state.session = session
       state.you = you
       state.key = key
+      state.claim = claim
       // Another player can join while the Host's start request is in flight.
       if (state.pending && state.form === 'start' && !session.game) return
       state.pending = false
@@ -86,6 +89,7 @@ export default {
       state.session = null
       state.you = null
       state.key = null
+      state.claim = null
       if (error) state.error = { form: 'join-link', ...error }
     },
     // The front page takes over from the form for the link.
@@ -107,29 +111,32 @@ export default {
   actions: {
     connect ({ commit, state }) {
       const code = () => state.session?.code ?? state.linkCode
+      // The key this page last asked for its seat with.
+      let sentKey = null
       connection = openConnection({
         // Finds out what the link leads to, and gets this browser's seat back if it has one.
-        onOpen () {
-          commit('connected')
-          if (!code()) return
-          connection.send({ type: 'open', code: code(), key: state.key ?? savedKey(code()) ?? undefined })
+        greeting () {
+          if (!code()) return null
+          sentKey = state.key ?? savedKey(code())
+          return { type: 'open', code: code(), key: sentKey ?? undefined, claim: state.claim ?? undefined }
         },
         onMessage (message) {
+          // Only now: until the server answers, what the screen shows may be out of date.
+          if (state.offline) commit('connected')
           if (message.type === 'session') {
             if (message.key !== state.key) saveKey(message.session.code, message.key)
             commit('session', message)
           } else if (message.type === 'invited') {
-            const hadSeat = (state.key ?? savedKey(code())) !== null
-            forgetKey(code())
+            forgetKey(code(), sentKey)
             commit('seatless', {
               code: code(),
-              error: hadSeat && { field: 'name', message: 'You no longer have a place in this session. Type a name to join again.' }
+              error: sentKey !== null && { field: 'name', message: 'You no longer have a place in this session. Type a name to join again.' }
             })
           } else if (message.type === 'replaced') {
             connection.stop()
             commit('disconnected', 'replaced')
           } else if (message.reason === 'session-ended') {
-            forgetKey(code())
+            forgetKey(code(), sentKey)
             commit('seatless', { code: code(), error: { field: 'code', message: message.message } })
           } else if (message.type === 'error') {
             commit('refused', { form: state.form, field: FIELD_FOR_REASON[message.reason] ?? null, message: message.message })

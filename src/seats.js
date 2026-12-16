@@ -16,8 +16,9 @@ export function saveKey (code, key) {
   } catch {}
 }
 
-export function forgetKey (code) {
+// Only that key: another tab may have saved a newer one.
+export function forgetKey (code, key) {
   try {
-    localStorage.removeItem(itemFor(code))
+    if (localStorage.getItem(itemFor(code)) === key) localStorage.removeItem(itemFor(code))
   } catch {}
 }

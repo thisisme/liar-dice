@@ -68,7 +68,7 @@
       <p v-else>Waiting for {{ turnName }} to {{ mustChallenge ? 'challenge' : 'accept or challenge' }}.</p>
     </template>
     <template v-else>
-      <button v-if="players[you].host" ref="playAgain" type="button" @click="play({ type: 'play-again' })">Play again</button>
+      <button v-if="players[you].host" type="button" @click="play({ type: 'play-again' })">Play again</button>
       <p v-else>The host can start another game.</p>
     </template>
 
@@ -203,9 +203,6 @@ export default {
     players (players, before) {
       const news = connectionNews(before, players, this.you)
       if (news) this.status = news
-      // Another player became Host while this device was away: "Play again" is about to go.
-      const { playAgain, heading } = this.$refs
-      if (!players[this.you].host && playAgain && playAgain === document.activeElement) heading.focus()
     },
     statusText (text) {
       this.status = text
@@ -213,6 +210,10 @@ export default {
     // The controls this player used are gone, so go on from the top of the Round. After
     // a Reroll they are still there while any die is left to throw.
     game (game) {
+      // A control can also go without an action that was answered here, as when this
+      // player was away in between.
+      const focused = this.$el.contains(document.activeElement) ? document.activeElement : null
+      this.$nextTick(() => { if (focused && !focused.isConnected) this.$refs.heading.focus() })
       if (!this.acted) return
       this.acted = false
       if (game.rerolls && this.canReroll) return

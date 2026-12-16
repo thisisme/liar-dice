@@ -61,6 +61,8 @@ export function attachGameServer (httpServer, { hotReload, rollDie } = {}) {
     ws.on('error', () => {})
 
     ws.on('message', data => {
+      // A connection that is closing can still bring messages. Another may have its seat.
+      if (ws.readyState !== ws.OPEN) return
       let message
       try {
         message = JSON.parse(data)
