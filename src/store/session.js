@@ -83,6 +83,12 @@ export default {
       if (state.pending) return
       commit('sent', 'start')
       connection.send({ type: 'start', counters })
+    },
+    // What this player does on their Turn: roll, announce, accept or challenge.
+    play ({ commit, state }, message) {
+      if (state.pending) return
+      commit('sent', 'turn')
+      connection.send(message)
     }
   }
 }

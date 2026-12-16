@@ -1,7 +1,7 @@
 <template>
   <main>
     <h1 ref="heading" tabindex="-1">Game in progress</h1>
-    <p><strong>{{ players[game.turn].name }}</strong> starts.</p>
+    <RoundPanel />
 
     <h2 id="play-order-heading">Play order</h2>
     <ol aria-labelledby="play-order-heading" class="players">
@@ -21,9 +21,7 @@
         <ul class="hands">
           <li v-for="result in roll" :key="result.player">
             <strong>{{ players[result.player].name }}</strong>
-            <div class="dice">
-              <img v-for="(face, die) in result.dice" :key="die" :src="faces[face].image" :alt="faces[face].name">
-            </div>
+            <DiceRow :dice="result.dice" />
             <div>{{ result.hand }}</div>
           </li>
         </ul>
@@ -33,27 +31,12 @@
 </template>
 
 <script>
-import nine from '../assets/dices/nine.svg'
-import ten from '../assets/dices/ten.svg'
-import jack from '../assets/dices/jack.svg'
-import queen from '../assets/dices/queen.svg'
-import king from '../assets/dices/king.svg'
-import ace from '../assets/dices/ace.svg'
-
-const faces = {
-  1: { image: nine, name: 'Nine' },
-  2: { image: ten, name: 'Ten' },
-  3: { image: jack, name: 'Jack' },
-  4: { image: queen, name: 'Queen' },
-  5: { image: king, name: 'King' },
-  6: { image: ace, name: 'Ace' }
-}
+import DiceRow from './DiceRow.vue'
+import RoundPanel from './RoundPanel.vue'
 
 export default {
   name: 'GameScreen',
-  data () {
-    return { faces }
-  },
+  components: { DiceRow, RoundPanel },
   computed: {
     game () {
       return this.$store.state.session.session.game
@@ -78,19 +61,5 @@ li + li {
 
 .hands {
   padding-inline-start: 1.5rem;
-}
-
-.dice {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.25rem;
-  max-width: 13rem;
-  margin-block: 0.25rem;
-}
-
-.dice img {
-  width: 100%;
-  aspect-ratio: 1;
-  object-fit: contain;
 }
 </style>

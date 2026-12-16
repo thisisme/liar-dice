@@ -2,7 +2,7 @@
 
 ## Goal
 
-A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. Players can create and join a Session. The Host can choose starting Counters and start a Game. Every device shows the opening roll-off, play order, Counters and first Turn. Keep the game rules and interface as they are unless the task asks to change them.
+A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. Players can create and join a Session. The Host can choose starting Counters and start a Game. Every device shows the opening roll-off, play order, Counters and first Turn. Players then play Rounds: roll hidden dice, Announce, Accept or Challenge. `shared/hands.mjs` ranks Hands for both the server and the client. Keep the game rules and interface as they are unless the task asks to change them.
 
 ## First release
 
@@ -36,6 +36,9 @@ A change is verified when all of these pass:
    - The other players see that the Host starts the Game.
    - The Host sees 3 as the default, picks a different number of starting Counters using the keyboard and starts the Game.
    - Every window moves focus to the Game heading and shows the same roll-off, play order, Counters and first Turn. Opening the link in a new window and trying to join is refused.
+   - The starter rolls and Announces. Only the starter's window shows the dice, until the next player Accepts; then only that player's window does.
+   - The player who Accepted is offered only higher Announcements and makes one. The next player Challenges.
+   - Every window shows the revealed dice, the same result and one Counter fewer for the loser, until the challenger rolls for the next Round.
 
 Report any step you could not run, in the PR body.
 
@@ -45,7 +48,8 @@ Gaps that later first-release issues close. Change them only when the task is ab
 
 - A player who closes or reloads the page keeps their seat, with no way back to it and no sign that they left.
 - Sessions stay in memory until the server restarts.
-- Play stops when the opening roll-off decides the first Turn.
+- A player who Accepts cannot Reroll: they Announce on the same dice.
+- Play stops for everyone when any player loses their last Counter. Nobody is named the winner.
 
 ## Conventions
 

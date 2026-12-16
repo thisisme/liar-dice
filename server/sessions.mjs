@@ -1,12 +1,24 @@
 import { randomInt } from 'node:crypto'
 import { caseFold } from 'unicode-case-folding'
-import { rollOffForFirstTurn } from './roll-off.mjs'
+import { createGame } from './game.mjs'
 
 // Letters only, without I and O, so a code is easy to read out and type.
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
 const CODE_LENGTH = 5
 const MAX_PLAYERS = 8
 const MAX_NAME_LENGTH = 20
+
+// What a seated device can send during a Game, with the fields each message has.
+const GAME_MESSAGES = {
+  roll: ['type'],
+  announce: ['type', 'hand', 'faces'],
+  accept: ['type'],
+  challenge: ['type']
+}
+
+function hasOnly (message, fields) {
+  return Object.keys(message).every(key => fields.includes(key))
+}
 
 // Names are already trimmed. Normalize compatibility forms such as full-width
 // letters and use Unicode's locale-independent case folding for comparison.
@@ -28,15 +40,16 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     return code
   }
 
-  function snapshot (session) {
+  // The Session as one player may see it.
+  function viewFor (session, you) {
     return {
       code: session.code,
-      players: session.players.map(player => ({
+      players: session.players.map((player, index) => ({
         name: player.name,
         host: player === session.host,
-        ...(session.game && { counters: player.counters })
+        ...(session.game && { counters: session.game.counters(index) })
       })),
-      ...(session.game && { game: session.game })
+      ...(session.game && { game: session.game.viewFor(you) })
     }
   }
 
@@ -56,10 +69,9 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     return true
   }
 
-  // Every player gets the same Session, and is told which player they are.
+  // Every player gets the Session as they may see it, and is told which player they are.
   function sendToAll (session) {
-    const shared = snapshot(session)
-    session.players.forEach((player, you) => player.device.send({ type: 'session', session: shared, you }))
+    session.players.forEach((player, you) => player.device.send({ type: 'session', session: viewFor(session, you), you }))
   }
 
   function create (device, message) {
@@ -106,8 +118,16 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (!Number.isInteger(counters) || counters < 1 || counters > 10) {
       return refuse(device, 'invalid-counters', 'Choose a whole number from 1 to 10 for starting counters.')
     }
-    session.game = rollOffForFirstTurn(session.players.length, rollDie)
-    for (const player of session.players) player.counters = counters
+    session.game = createGame({ playerCount: session.players.length, counters, rollDie })
+    sendToAll(session)
+  }
+
+  function play (device, message) {
+    const session = seated.get(device)
+    if (!session?.game) return refuse(device, 'no-game', 'The game has not started.')
+    const player = session.players.findIndex(player => player.device === device)
+    const refusal = session.game.act(player, message)
+    if (refusal) return refuse(device, refusal.reason, refusal.message)
     sendToAll(session)
   }
 
@@ -120,8 +140,10 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
         create(device, message)
       } else if (message?.type === 'join' && typeof message.name === 'string' && typeof message.code === 'string') {
         join(device, message)
-      } else if (message?.type === 'start' && Object.keys(message).every(key => key === 'type' || key === 'counters')) {
+      } else if (message?.type === 'start' && hasOnly(message, ['type', 'counters'])) {
         start(device, message)
+      } else if (typeof message?.type === 'string' && Object.hasOwn(GAME_MESSAGES, message.type) && hasOnly(message, GAME_MESSAGES[message.type])) {
+        play(device, message)
       } else {
         refuse(device, 'bad-request', 'Something went wrong. Reload the page and try again.')
       }
