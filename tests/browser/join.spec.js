@@ -1,25 +1,5 @@
 import { test, expect } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
-
-const WCAG_22_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
-
-async function expectAccessible (page) {
-  const { violations } = await new AxeBuilder({ page }).withTags(WCAG_22_AA).analyze()
-  expect(violations).toEqual([])
-}
-
-async function expectFitsScreen (page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-  expect(overflow).toBeLessThanOrEqual(0)
-}
-
-// Each player is a separate phone, with its own browser context.
-async function openPhone (browser, url = '/') {
-  const context = await browser.newContext()
-  const page = await context.newPage()
-  await page.goto(url)
-  return page
-}
+import { expectAccessible, expectFitsScreen, openPhone } from './phones.js'
 
 function waitingList (page) {
   return page.getByRole('list', { name: 'Players' }).getByRole('listitem')

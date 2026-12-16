@@ -41,6 +41,7 @@ test('the Host starts a Game and every device sees the Counters, play order and 
     ],
     game: {
       turn: 1,
+      phase: 'roll',
       rollOff: [[
         { player: 0, dice: annaDice, hand: 'Three of a kind' },
         { player: 1, dice: boDice, hand: 'Low straight' }
