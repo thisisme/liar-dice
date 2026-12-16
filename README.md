@@ -2,7 +2,7 @@
 
 Liar's dice in the browser, for two to eight players on their own devices. A Vue 3 and Vuex 4 client built with Vite talks to a Node WebSocket server that holds the game.
 
-A player can create a Session and share its link or code so others can join. The Host chooses the starting Counters and starts the Game. Everyone can see the opening roll-off and who takes the first Turn. Players then roll hidden dice, Announce, and Accept (with Rerolls, open or hidden) or Challenge, until someone loses their last Counter. See [the first-release plan](docs/first-release.md) for what follows.
+A player can create a Session and share its link or code so others can join. The Host chooses the starting Counters and starts the Game. Everyone can see the opening roll-off and who takes the first Turn. Players then roll hidden dice, Announce, and Accept (with Rerolls, open or hidden) or Challenge. A player without Counters watches, and the last one with Counters wins. The Host can then play again with the same Session and scoreboard. See [the first-release plan](docs/first-release.md) for what follows.
 
 ## Node version
 

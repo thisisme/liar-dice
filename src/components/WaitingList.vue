@@ -48,13 +48,18 @@
     </form>
     <p v-else>The host starts the game.</p>
 
+    <ScoreBoard />
+
     <p class="visually-hidden" role="status">{{ status }}</p>
   </main>
 </template>
 
 <script>
+import ScoreBoard from './ScoreBoard.vue'
+
 export default {
   name: 'WaitingList',
+  components: { ScoreBoard },
   data () {
     return {
       status: '',

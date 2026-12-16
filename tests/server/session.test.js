@@ -13,7 +13,7 @@ describe('creating a Session', () => {
     const session = await anna.create('Anna')
 
     expect(session.code).toMatch(/^[A-Z]{5}$/)
-    expect(session.players).toEqual([{ name: 'Anna', host: true }])
+    expect(session.players).toEqual([{ name: 'Anna', host: true, gamesWon: 0 }])
   })
 })
 
@@ -26,9 +26,9 @@ describe('joining a Session', () => {
     const session = await (await server.connect()).join(code, 'Cleo')
 
     expect(session.players).toEqual([
-      { name: 'Anna', host: true },
-      { name: 'Bo', host: false },
-      { name: 'Cleo', host: false }
+      { name: 'Anna', host: true, gamesWon: 0 },
+      { name: 'Bo', host: false, gamesWon: 0 },
+      { name: 'Cleo', host: false, gamesWon: 0 }
     ])
   })
 
@@ -176,7 +176,7 @@ describe('refusals', () => {
       expect(await device.next('error')).toMatchObject({ reason: 'bad-request' })
     }
 
-    expect((await device.create('Bo')).players).toEqual([{ name: 'Bo', host: true }])
+    expect((await device.create('Bo')).players).toEqual([{ name: 'Bo', host: true, gamesWon: 0 }])
   })
 
   test('a device already in a Session cannot create or join another', async () => {
@@ -201,14 +201,14 @@ describe('refusals', () => {
 
     // 1009: the message is too big.
     expect(await flooder.closed()).toBe(1009)
-    expect((await (await server.connect()).create('Bo')).players).toEqual([{ name: 'Bo', host: true }])
+    expect((await (await server.connect()).create('Bo')).players).toEqual([{ name: 'Bo', host: true, gamesWon: 0 }])
   })
 
   test('a malformed upgrade request is refused and does not stop the server', async () => {
     const { closed } = await server.sendRawUpgrade('//')
 
     expect(closed).toBe(true)
-    expect((await (await server.connect()).create('Bo')).players).toEqual([{ name: 'Bo', host: true }])
+    expect((await (await server.connect()).create('Bo')).players).toEqual([{ name: 'Bo', host: true, gamesWon: 0 }])
   })
 
   test('an upgrade request for any other path is refused and the connection closed', async () => {

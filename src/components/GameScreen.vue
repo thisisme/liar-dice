@@ -1,7 +1,8 @@
 <template>
   <main>
-    <h1 ref="heading" tabindex="-1">Game in progress</h1>
+    <h1 ref="heading" tabindex="-1">{{ over ? 'Game over' : 'Game in progress' }}</h1>
     <RoundPanel />
+    <ScoreBoard v-if="over" />
 
     <h2 id="play-order-heading">Play order</h2>
     <ol aria-labelledby="play-order-heading" class="players">
@@ -9,6 +10,7 @@
         {{ player.name }}{{ index === you ? ' (you)' : '' }}
         <strong v-if="player.host">Host</strong>
         <div>{{ player.counters }} {{ player.counters === 1 ? 'counter' : 'counters' }}</div>
+        <strong v-if="player.counters === 0">Out</strong>
         <strong v-if="index === game.turn">Current turn</strong>
       </li>
     </ol>
@@ -33,13 +35,17 @@
 <script>
 import DiceRow from './DiceRow.vue'
 import RoundPanel from './RoundPanel.vue'
+import ScoreBoard from './ScoreBoard.vue'
 
 export default {
   name: 'GameScreen',
-  components: { DiceRow, RoundPanel },
+  components: { DiceRow, RoundPanel, ScoreBoard },
   computed: {
     game () {
       return this.$store.state.session.session.game
+    },
+    over () {
+      return this.game.phase === 'over'
     },
     players () {
       return this.$store.state.session.session.players

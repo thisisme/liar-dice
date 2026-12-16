@@ -23,7 +23,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
 
   let turn = starter
   // What the Turn waits for: 'roll' (the starter's throw), 'announce', or 'respond'
-  // (Accept or Challenge). 'stopped' when nobody can play on.
+  // (Accept or Challenge). 'over' once only the winner has Counters.
   let phase = 'roll'
   // The five dice in play: { face, open, thrown }. `open` dice lie face up for everyone,
   // `thrown` ones were Rerolled this Turn.
@@ -36,6 +36,21 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
   let rerolls = []
   // How the last Challenge went, until the next starter rolls.
   let result = null
+
+  const isIn = player => counters[player] > 0
+
+  // The next player in order who has Counters.
+  function playerAfter (player) {
+    do player = (player + 1) % playerCount
+    while (!isIn(player))
+    return player
+  }
+
+  // The last player with Counters, or null while the Game goes on.
+  function winner () {
+    const left = counters.flatMap((_, player) => isIn(player) ? [player] : [])
+    return left.length === 1 ? left[0] : null
+  }
 
   // Throws the dice in these places again, or returns why that is refused.
   function reroll (type, places) {
@@ -76,7 +91,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
         return { reason: 'announcement-too-low', message: 'Announce a higher hand than the previous announcement.' }
       }
       announcement = { player, ...next }
-      turn = (player + 1) % playerCount
+      turn = playerAfter(player)
       phase = 'respond'
     },
 
@@ -105,10 +120,9 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
       dice = null
       rerolls = []
       holder = null
-      // Playing on without a player who is out is not built yet.
-      const stopped = counters[loser] === 0
-      turn = stopped ? null : player
-      phase = stopped ? 'stopped' : 'roll'
+      const over = winner() !== null
+      turn = over ? null : isIn(player) ? player : playerAfter(player)
+      phase = over ? 'over' : 'roll'
     }
   }
 
@@ -121,6 +135,8 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
     counters (player) {
       return counters[player]
     },
+
+    winner,
 
     // What this player may know. Hidden dice, and the places of the open ones, are left
     // out for everyone but the holder.
@@ -141,7 +157,8 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
         ...(rerolls.length && {
           rerolls: rerolls.map(({ type, count, faces }) => ({ type, count, ...((holds || type === 'open') && { faces }) }))
         }),
-        ...(result && { result })
+        ...(result && { result }),
+        ...(phase === 'over' && { winner: winner() })
       }
     }
   }

@@ -26,7 +26,7 @@ test.each(['development', 'preview'])('%s routes WebSocket upgrades on the same 
 
     const device = await connectDevice(`${wsOrigin}/ws`)
     try {
-      expect((await device.create('Bo')).players).toEqual([{ name: 'Bo', host: true }])
+      expect((await device.create('Bo')).players).toEqual([{ name: 'Bo', host: true, gamesWon: 0 }])
     } finally {
       device.close()
     }

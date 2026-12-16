@@ -24,6 +24,7 @@ export default {
       return this.$store.state.session.session?.game != null
     },
     pageTitle () {
+      if (this.$store.state.session.session?.game?.phase === 'over') return "Game over – Liar's Dice"
       if (this.gameStarted) return "Game in progress – Liar's Dice"
       if (this.joined) return "Waiting for players – Liar's Dice"
       return "Liar's Dice"

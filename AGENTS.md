@@ -2,7 +2,7 @@
 
 ## Goal
 
-A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. Players can create and join a Session. The Host can choose starting Counters and start a Game. Every device shows the opening roll-off, play order, Counters and first Turn. Players then play Rounds: roll hidden dice, Announce, Accept (and Reroll, open or hidden) or Challenge. `shared/hands.mjs` ranks Hands for both the server and the client. Keep the game rules and interface as they are unless the task asks to change them.
+A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. Players can create and join a Session. The Host can choose starting Counters and start a Game. Every device shows the opening roll-off, play order, Counters and first Turn. Players then play Rounds: roll hidden dice, Announce, Accept (and Reroll, open or hidden) or Challenge. Players without Counters watch, the last one with Counters wins, and the Host can play again with the same Session and scoreboard. `shared/hands.mjs` ranks Hands for both the server and the client. Keep the game rules and interface as they are unless the task asks to change them.
 
 ## First release
 
@@ -34,12 +34,14 @@ A change is verified when all of these pass:
    - Every window shows the same players in joining order, with the creator marked as Host.
    - A name already in the Session, in any case, is refused next to the name field.
    - The other players see that the Host starts the Game.
-   - The Host sees 3 as the default, picks a different number of starting Counters using the keyboard and starts the Game.
+   - The Host sees 3 as the default, picks 1 starting Counter using the keyboard and starts the Game.
    - Every window moves focus to the Game heading and shows the same roll-off, play order, Counters and first Turn. Opening the link in a new window and trying to join is refused.
    - The starter rolls and Announces. Only the starter's window shows the dice, until the next player Accepts; then only that player's window does.
    - The player who Accepted makes an Open roll of one die: every window shows the result. Then a Hidden roll of two others: the other windows show only how many. The thrown dice cannot be chosen again.
    - That player is offered only higher Announcements and makes one. The open die stays face up in every window. The next player Challenges.
-   - Every window shows the revealed dice, the same result and one Counter fewer for the loser, until the challenger rolls for the next Round.
+   - Every window shows the revealed dice, the same result, one Counter fewer for the loser and that the loser is out, until the next starter rolls: the challenger, or the next player with a Counter.
+   - The other two play a Round. The player who is out watches without seeing hidden dice. After the Challenge every window names the winner and shows one Game won on the scoreboard.
+   - Only the Host can play again. Every window returns to the waiting list with the same link and the scoreboard, a fourth player joins with no Games won, and the Host starts with another number of Counters.
 
 Report any step you could not run, in the PR body.
 
@@ -47,9 +49,8 @@ Report any step you could not run, in the PR body.
 
 Gaps that later first-release issues close. Change them only when the task is about them.
 
-- A player who closes or reloads the page keeps their seat, with no way back to it and no sign that they left.
+- A player who closes or reloads the page keeps their seat until the Host plays again, with no way back to it and no sign that they left. The Game waits for them on their Turn, and without the Host nobody can start or play again.
 - Sessions stay in memory until the server restarts.
-- Play stops for everyone when any player loses their last Counter. Nobody is named the winner.
 
 ## Conventions
 
