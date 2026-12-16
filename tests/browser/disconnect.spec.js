@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test'
-import { openPhone } from './phones.js'
+import { expect } from '@playwright/test'
+import { openPhone, test } from './phones.js'
 import {
   button, counters, expectDice, expectEveryScreenGood, FIVE_ACES, hiddenDice, join, openDice, PAIR_OF_TENS, readOut,
   startGame, stopServer, turnHeading, yourDice
@@ -282,4 +282,38 @@ test('the marks for disconnected players fit long names on a screen 320 CSS pixe
   await expect(counters(bo).getByText('Disconnected', { exact: true })).toHaveCount(2)
   await expect(bo.getByText(`${names[0]} is disconnected. The game waits until they are back.`, { exact: true })).toBeVisible()
   await expectEveryScreenGood(bo)
+})
+
+test('a page waits longer each time the server does not answer, and at once when the player returns to it', async ({ browser }) => {
+  const anna = await openPhone(browser, 'about:blank')
+  await anna.clock.install()
+  let attempts = 0
+  let down = false
+  await anna.routeWebSocket('**/ws', route => {
+    attempts++
+    if (down) return route.close()
+    const server = route.connectToServer()
+    anna.cut = () => Promise.all([route.close(), server.close()])
+  })
+  await createSession(anna, 'Anna')
+  // From here time passes only when the test says so.
+  await anna.clock.pauseAt(new Date(Date.now() + 60000))
+  down = true
+  await anna.cut()
+  await expect(anna.getByRole('alert').first()).toHaveText(LOST)
+
+  for (const [seconds, expected] of [[1, 2], [2, 3], [4, 4], [8, 5], [16, 6], [16, 7]]) {
+    await anna.clock.runFor(seconds * 1000 - 100)
+    expect(attempts).toBe(expected - 1)
+    await anna.clock.runFor(100)
+    await expect.poll(() => attempts).toBe(expected)
+    // The page has heard that this attempt failed too.
+    await anna.waitForTimeout(100)
+  }
+
+  down = false
+  await anna.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(anna.getByText(LOST)).toHaveCount(0)
+  expect(attempts).toBe(8)
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
 })

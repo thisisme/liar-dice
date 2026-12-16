@@ -1,9 +1,17 @@
 import { createServer } from 'node:http'
-import { expect } from '@playwright/test'
+import { test as base, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { attachGameServer } from '../../server/game-server.mjs'
 
 const WCAG_22_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+
+// Closes every phone after its test: one left open would go on looking for its server.
+export const test = base.extend({
+  closePhones: [async ({ browser }, use) => {
+    await use()
+    await Promise.all(browser.contexts().map(context => context.close()))
+  }, { auto: true }]
+})
 
 export async function expectAccessible (page) {
   const { violations } = await new AxeBuilder({ page }).withTags(WCAG_22_AA).analyze()

@@ -1,4 +1,6 @@
-const RETRY_AFTER = 1000
+// How long to wait before connecting again: twice as long each time, up to the most.
+const FIRST_RETRY_AFTER = 1000
+const LAST_RETRY_AFTER = 16000
 // How long the server may take to answer before the connection counts as lost.
 const ANSWER_WITHIN = 8000
 
@@ -10,6 +12,7 @@ export function openConnection ({ onOpen, onMessage, onLost }) {
   // The connection in use, or null while waiting to try again.
   let socket = null
   let timer = null
+  let retryAfter = FIRST_RETRY_AFTER
   let stopped = false
 
   function connect () {
@@ -25,6 +28,7 @@ export function openConnection ({ onOpen, onMessage, onLost }) {
     })
     listen('message', event => {
       clearTimeout(timer)
+      retryAfter = FIRST_RETRY_AFTER
       onMessage(JSON.parse(event.data))
     })
     listen('close', lose)
@@ -45,7 +49,8 @@ export function openConnection ({ onOpen, onMessage, onLost }) {
 
   function lose () {
     giveUp()
-    timer = setTimeout(connect, RETRY_AFTER)
+    timer = setTimeout(connect, retryAfter)
+    retryAfter = Math.min(2 * retryAfter, LAST_RETRY_AFTER)
     onLost()
   }
 

@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test'
-import { expectAccessible, expectFitsScreen, openPhone } from './phones.js'
+import { expect } from '@playwright/test'
+import { expectAccessible, expectFitsScreen, openPhone, test } from './phones.js'
 
 function waitingList (page) {
   return page.getByRole('list', { name: 'Players' }).getByRole('listitem')

@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test'
-import { expectFitsScreen } from './phones.js'
+import { expect } from '@playwright/test'
+import { expectFitsScreen, test } from './phones.js'
 import {
   button, counters, expectDice, expectEveryScreenGood, FIVE_ACES, FIVE_NINES, hiddenDice, join, PAIR_OF_TENS, readOut,
   revealedDice, startGame, stopServer, turnHeading
