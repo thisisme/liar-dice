@@ -223,6 +223,70 @@ test('only the Host can start by keyboard and every phone shows the Game', async
   await expectAccessible(cleo)
 })
 
+test('the Game shows a repeat roll only for the players tied for highest', async ({ page: host, browser }) => {
+  const rollOff = [
+    [
+      { player: 0, dice: [6, 6, 4, 4, 1], hand: 'Two pair' },
+      { player: 1, dice: [1, 1, 2, 3, 5], hand: 'One pair' },
+      { player: 2, dice: [2, 4, 4, 6, 6], hand: 'Two pair' }
+    ],
+    [
+      { player: 0, dice: [1, 2, 3, 4, 5], hand: 'Low straight' },
+      { player: 2, dice: [2, 3, 4, 5, 6], hand: 'High straight' }
+    ]
+  ]
+  await host.routeWebSocket('**/ws', route => {
+    const server = route.connectToServer()
+    route.onMessage(message => server.send(message))
+    server.onMessage(message => {
+      const response = JSON.parse(message)
+      if (response.type === 'session' && response.session.game) {
+        response.session.game.rollOff = rollOff
+        response.session.game.turn = 2
+        route.send(JSON.stringify(response))
+      } else {
+        route.send(message)
+      }
+    })
+  })
+
+  await host.goto('/')
+  await host.getByRole('region', { name: 'Start a new session' }).getByLabel('Your name').fill('Anna')
+  await host.getByRole('button', { name: 'Create session' }).click()
+  const link = await host.getByLabel('Link to share').inputValue()
+
+  for (const name of ['Bo', 'Cleo']) {
+    const guest = await openPhone(browser, link)
+    await guest.getByLabel('Your name').fill(name)
+    await guest.getByRole('button', { name: 'Join session' }).click()
+    await expect(waitingList(host).last()).toContainText(name)
+  }
+
+  await host.getByRole('button', { name: 'Start game' }).click()
+
+  const opening = host.getByRole('region', { name: 'Opening roll-off' })
+  await expect(opening.getByRole('heading', { name: 'Roll 2', exact: true })).toBeVisible()
+  await expect(opening.getByText('The players tied for the highest hand roll again.', { exact: true })).toBeVisible()
+  const rolls = opening.getByRole('list')
+  await expect(rolls).toHaveCount(2)
+  const repeatPlayers = rolls.nth(1).getByRole('listitem')
+  await expect(repeatPlayers).toHaveCount(2)
+
+  for (const [name, faces] of [
+    ['Anna', ['Nine', 'Ten', 'Jack', 'Queen', 'King']],
+    ['Cleo', ['Ten', 'Jack', 'Queen', 'King', 'Ace']]
+  ]) {
+    const player = repeatPlayers.filter({ has: host.getByText(name, { exact: true }) })
+    await expect(player).toBeVisible()
+    const dice = player.getByRole('img')
+    await expect(dice).toHaveCount(faces.length)
+    for (const [index, face] of faces.entries()) await expect(dice.nth(index)).toHaveAccessibleName(face)
+  }
+
+  await expect(host.getByText('Cleo starts.', { exact: true })).toBeVisible()
+  await expectAccessible(host)
+})
+
 test('a refused start is announced next to the Counter choice and the Host can retry', async ({ page: host, browser }) => {
   let firstStart = true
   await host.routeWebSocket('**/ws', route => {
