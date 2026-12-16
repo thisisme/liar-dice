@@ -166,6 +166,12 @@ button:disabled {
   cursor: default;
 }
 
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
 .code-line {
   margin: 1rem 0;
 }

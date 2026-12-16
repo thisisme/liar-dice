@@ -15,9 +15,26 @@
       {{ nameOf(game.announcement.player) }} announced <strong>{{ announced }}</strong>.
     </p>
 
-    <template v-if="game.dice">
-      <DiceRow :dice="game.dice" label="Hidden dice" />
-      <p>Only you can see these dice.</p>
+    <ul v-if="rerollTexts.length" class="rerolls">
+      <li v-for="(text, index) in rerollTexts" :key="index">{{ text }}</li>
+    </ul>
+
+    <RerollForm
+      v-if="canReroll"
+      :dice="game.dice"
+      :face-up="game.faceUp"
+      :thrown="game.thrown"
+      @reroll="play"
+    />
+    <template v-else>
+      <template v-if="hiddenDice.length">
+        <DiceRow :dice="hiddenDice" label="Hidden dice" />
+        <p>Only you can see these dice.</p>
+      </template>
+      <template v-if="game.openDice">
+        <DiceRow :dice="game.openDice" label="Open dice" />
+        <p>Everyone can see {{ game.openDice.length === 1 ? 'this die' : 'these dice' }}.</p>
+      </template>
     </template>
 
     <template v-if="game.phase === 'roll'">
@@ -35,7 +52,7 @@
     <template v-else-if="game.phase === 'respond'">
       <template v-if="yourTurn">
         <p v-if="mustChallenge">Nothing ranks higher, so you can only challenge.</p>
-        <p v-else>Accept to take the dice and announce a higher hand, or challenge to reveal them.</p>
+        <p v-else>Accept to take the dice, reroll any you like and announce a higher hand, or challenge to reveal them.</p>
         <div class="choices">
           <button v-if="!mustChallenge" type="button" @click="play({ type: 'accept' })">Accept</button>
           <button type="button" @click="play({ type: 'challenge' })">Challenge</button>
@@ -54,10 +71,11 @@ import { compareHands, higherAnnouncements } from '../../shared/hands.mjs'
 import { describeDice, describeHand } from '../hand-names.js'
 import AnnounceForm from './AnnounceForm.vue'
 import DiceRow from './DiceRow.vue'
+import RerollForm from './RerollForm.vue'
 
 export default {
   name: 'RoundPanel',
-  components: { AnnounceForm, DiceRow },
+  components: { AnnounceForm, DiceRow, RerollForm },
   data () {
     return {
       status: '',
@@ -81,6 +99,26 @@ export default {
     heading () {
       if (this.game.phase === 'stopped') return 'Play has stopped'
       return this.yourTurn ? 'Your turn' : `${this.turnName}'s turn`
+    },
+    // Once you have Accepted, while there are dice you have not thrown this Turn.
+    canReroll () {
+      const { phase, announcement, thrown = [] } = this.game
+      return phase === 'announce' && this.yourTurn && announcement !== undefined && thrown.length < 5
+    },
+    hiddenDice () {
+      const { dice = [], faceUp = [] } = this.game
+      return dice.filter((_, place) => !faceUp.includes(place))
+    },
+    // Each Reroll of the player who Accepted last. Only that player gets the faces of
+    // their Hidden rolls from the server.
+    rerollTexts () {
+      const { phase, turn, announcement, rerolls = [] } = this.game
+      const player = phase === 'announce' ? turn : announcement?.player
+      return rerolls.map(({ type, count, faces }) => {
+        const who = player === this.you ? 'You' : this.nameOf(player)
+        const roll = type === 'open' ? 'an open roll' : `a hidden roll of ${count} ${count === 1 ? 'die' : 'dice'}`
+        return `${who} made ${roll}${faces ? `: ${describeDice(faces)}` : ''}.`
+      })
     },
     mustChallenge () {
       return higherAnnouncements(this.game.announcement).length === 0
@@ -106,17 +144,23 @@ export default {
     // What just happened and what comes next, as one text for screen readers. It names
     // hidden dice only when the server sent them to this player.
     statusText () {
-      const { phase, announcement, dice, result } = this.game
+      const { phase, announcement, dice, result, rerolls } = this.game
       const next = this.yourTurn ? 'Your turn.' : `${this.turnName}'s turn.`
       if (phase === 'roll' || phase === 'stopped') {
         const outcome = result ? `${this.challengeText} ${this.shownText} ${this.lossText} ` : ''
         if (phase === 'stopped') return outcome + this.stoppedText
         return outcome + next + (this.yourTurn ? ' Roll the dice.' : '')
       }
+      if (phase === 'announce' && rerolls) {
+        // The count also makes every text differ from the last, so that each is read out.
+        const thrown = rerolls.reduce((total, { count }) => total + count, 0)
+        return `${this.rerollTexts.at(-1)} ${thrown} of 5 dice thrown this turn.` +
+          (this.yourTurn ? ` Your dice show ${describeDice(dice)}.` : '')
+      }
       if (phase === 'announce') {
         if (this.yourTurn) {
           return announcement
-            ? `You accepted. The dice show ${describeDice(dice)}. Announce a higher hand.`
+            ? `You accepted. The dice show ${describeDice(dice)}. Reroll any of them, or announce a higher hand.`
             : `You rolled ${describeDice(dice)}. Announce a hand.`
         }
         return announcement
@@ -136,10 +180,12 @@ export default {
     statusText (text) {
       this.status = text
     },
-    // The controls this player used are gone. Go on from the top of the Round.
-    game () {
+    // The controls this player used are gone, so go on from the top of the Round. After
+    // a Reroll they are still there while any die is left to throw.
+    game (game) {
       if (!this.acted) return
       this.acted = false
+      if (game.rerolls && this.canReroll) return
       this.$nextTick(() => this.$refs.heading.focus())
     },
     error (error) {
@@ -163,10 +209,8 @@ export default {
 </script>
 
 <style scoped>
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
+.rerolls {
+  padding-inline-start: 1.5rem;
 }
 
 .form-error:empty {
