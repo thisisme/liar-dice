@@ -86,9 +86,10 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
         return { reason: 'challenge-required', message: 'Nothing ranks higher than this announcement, so you can only challenge it.' }
       }
       holder = player
-      // In order of face, so that a player who held the dice before cannot tell from
-      // their places which ones were thrown since.
-      dice = dice.map(({ face, open }) => ({ face, open, thrown: false })).sort((a, b) => a.face - b.face)
+      // Places depend only on what the new holder sees, so that a player who held the
+      // dice before cannot tell which ones were thrown since.
+      dice = dice.map(({ face, open }) => ({ face, open, thrown: false }))
+        .sort((a, b) => a.face - b.face || a.open - b.open)
       rerolls = []
       phase = 'announce'
     },

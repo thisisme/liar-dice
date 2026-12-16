@@ -489,6 +489,27 @@ test('a player who held the dice before cannot tell which ones were thrown', asy
   expect(cleo.game).toMatchObject({ dice: [2, 2, 3, 4, 6], faceUp: [4] })
 })
 
+test('which of two equal dice is face up does not tell the next player which one was thrown hidden', async () => {
+  // Bo ends with two Nines, one open and one thrown hidden, from different dice.
+  const viewAfter = async (opened, hidden) => {
+    const { act } = await startGame([[1, 2, 3, 4, 5], [1, 1]], { names: ['Anna', 'Bo'] })
+    await act(0, roll)
+    await act(0, announce('One pair', 1))
+    await act(1, accept)
+    await act(1, openRoll(opened))
+    await act(1, hiddenRoll(hidden))
+    await act(1, announce('One pair', 2))
+    const [anna] = await act(0, accept)
+    await server.stop()
+    return anna.game
+  }
+
+  const view = await viewAfter(0, 1)
+
+  expect(view).toMatchObject({ dice: [1, 1, 3, 4, 5], openDice: [1] })
+  expect(await viewAfter(1, 0)).toEqual(view)
+})
+
 test('Rerolling nothing is allowed', async () => {
   const { act } = await startReroll()
 
