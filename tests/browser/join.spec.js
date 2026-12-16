@@ -274,7 +274,7 @@ test('a refused start is announced next to the Counter choice and the Host can r
       // Exercise the real refusal path. The select only offers valid values.
       if (request.type === 'start' && firstStart) {
         firstStart = false
-        server.send(JSON.stringify({ type: 'start', counters: 0 }))
+        server.send(JSON.stringify({ ...request, counters: 0 }))
       } else {
         server.send(message)
       }

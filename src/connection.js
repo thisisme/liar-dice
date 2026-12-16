@@ -5,8 +5,9 @@ const LAST_RETRY_AFTER = 16000
 const ANSWER_WITHIN = 8000
 
 // The device's connection to the game server, which is opened again whenever it is lost.
-// The server answers every message. `greeting` gives the first one for each connection, or
-// nothing. Messages sent before it first opens are queued.
+// Messages are numbered, and the server's answer to each repeats its number as `answers`.
+// `greeting` gives the first message for each connection, or nothing. Messages sent before
+// it first opens are queued.
 export function openConnection ({ greeting, onMessage, onLost }) {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
   const queue = []
@@ -15,6 +16,10 @@ export function openConnection ({ greeting, onMessage, onLost }) {
   let timer = null
   let retryAfter = FIRST_RETRY_AFTER
   let stopped = false
+  let lastId = 0
+  // The messages the server has still to answer. Nothing else it sends shows that they
+  // arrived.
+  const unanswered = new Set()
 
   function connect () {
     const current = new WebSocket(`${protocol}//${location.host}/ws`)
@@ -23,20 +28,27 @@ export function openConnection ({ greeting, onMessage, onLost }) {
     socket = current
     expectAnswer()
     listen('open', () => {
-      ask(greeting() ?? { type: 'ping' })
+      ask(number(greeting() ?? { type: 'ping' }))
       queue.splice(0).forEach(ask)
     })
     listen('message', event => {
-      clearTimeout(timer)
-      retryAfter = FIRST_RETRY_AFTER
-      onMessage(JSON.parse(event.data))
+      const message = JSON.parse(event.data)
+      if (unanswered.delete(message.answers)) {
+        retryAfter = FIRST_RETRY_AFTER
+        if (unanswered.size) expectAnswer()
+        else clearTimeout(timer)
+      }
+      onMessage(message)
     })
     listen('close', lose)
   }
 
+  const number = message => ({ ...message, id: ++lastId })
+
   function ask (message) {
     socket.send(JSON.stringify(message))
-    expectAnswer()
+    if (!unanswered.size) expectAnswer()
+    unanswered.add(message.id)
   }
 
   function expectAnswer () {
@@ -50,6 +62,7 @@ export function openConnection ({ greeting, onMessage, onLost }) {
     socket = null
     lost?.close()
     queue.length = 0
+    unanswered.clear()
   }
 
   function lose () {
@@ -66,7 +79,7 @@ export function openConnection ({ greeting, onMessage, onLost }) {
       clearTimeout(timer)
       connect()
     } else if (socket.readyState === WebSocket.OPEN) {
-      ask({ type: 'ping' })
+      ask(number({ type: 'ping' }))
     }
   }
 
@@ -75,9 +88,12 @@ export function openConnection ({ greeting, onMessage, onLost }) {
   connect()
 
   return {
+    // Returns the number of the message.
     send (message) {
-      if (socket?.readyState === WebSocket.OPEN) ask(message)
-      else queue.push(message)
+      const numbered = number(message)
+      if (socket?.readyState === WebSocket.OPEN) ask(numbered)
+      else queue.push(numbered)
+      return numbered.id
     },
     // Closes the connection for good.
     stop () {

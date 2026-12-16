@@ -48,8 +48,8 @@ test('the Host starts a Game and every device sees the Counters, play order and 
       ]]
     }
   }
-  expect(await anna.next()).toEqual({ type: 'session', session, you: 0, key: anna.key, claim: 1 })
-  expect(await bo.next()).toEqual({ type: 'session', session, you: 1, key: bo.key, claim: 1 })
+  expect(await anna.next()).toEqual({ type: 'session', session, you: 0, key: anna.key })
+  expect(await bo.next()).toEqual({ type: 'session', session, you: 1, key: bo.key })
 })
 
 test('a device without a seat and a guest cannot start the Game', async () => {

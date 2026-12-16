@@ -221,16 +221,16 @@ test('a second tab takes the seat over, and the first one says so and stays out 
   const second = await first.context().newPage()
   await second.goto(link)
 
-  await expect(waitingList(second)).toHaveText(['Anna (you) Host', 'Bo'])
+  await expect(waitingList(second)).toHaveText(['Anna (you)', 'Bo Host'])
   const moved = 'You opened this session in another tab or window. Reload this page to play here instead.'
   await expect(first.getByRole('alert').first()).toHaveText(moved)
   await expectEveryScreenGood(first)
   await button(first, 'Start game').click()
   await expect(first.locator('form').getByText(moved, { exact: true }).first()).toBeVisible()
-  await expect(waitingList(second)).toHaveText(['Anna (you) Host', 'Bo'])
+  await expect(waitingList(second)).toHaveText(['Anna (you)', 'Bo Host'])
 
   await first.reload()
-  await expect(waitingList(first)).toHaveText(['Anna (you) Host', 'Bo'])
+  await expect(waitingList(first)).toHaveText(['Anna (you)', 'Bo Host'])
   await expect(second.getByRole('alert').first()).toHaveText(moved)
 })
 
@@ -426,3 +426,72 @@ test('when the answer to an action is lost, focus goes on from the Round once th
   await expect(turnHeading(again)).toHaveText("Bo's turn")
   await expect(turnHeading(again)).toBeFocused()
 })
+
+test('an invite left open does not take the seat of a tab that joined since', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const invite = await openPhone(browser, 'about:blank')
+  const connection = await controlConnection(invite)
+  await invite.goto(link)
+  await expect(button(invite, 'Join session')).toBeVisible()
+  const joined = await invite.context().newPage()
+  await join(joined, link, 'Bo')
+
+  await connection.cut()
+  await expect(invite.getByText(LOST)).toBeVisible()
+  connection.restore()
+
+  await expect(invite.getByText(LOST)).toHaveCount(0)
+  await expect(button(invite, 'Join session')).toBeVisible()
+  for (const page of [invite, joined]) await expect(page.locator('.banner')).toHaveCount(0)
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
+})
+
+for (const [action, type] of [['Create session', 'create'], ['Start game', 'start']]) {
+  test(`"${action}" that never arrives is noticed, whatever else the server sends`, async ({ browser }) => {
+    const anna = await openPhone(browser, 'about:blank')
+    await anna.clock.install()
+    let losing = true
+    let lost = 0
+    await anna.routeWebSocket('**/ws', route => {
+      const server = route.connectToServer()
+      route.onMessage(message => {
+        if (!losing || JSON.parse(message).type !== type) return server.send(message)
+        lost++
+        held.splice(0).forEach(answer => route.send(answer))
+      })
+      // The answer to the page's first message comes only after the player has pressed
+      // "Create session", so it must not pass for the answer to that.
+      const held = []
+      if (type === 'create' && losing) server.onMessage(message => lost ? route.send(message) : held.push(message))
+    })
+    await anna.goto('/')
+    await anna.getByRole('region', { name: 'Start a new session' }).getByLabel('Your name').fill('Anna')
+    await button(anna, 'Create session').click()
+    if (type === 'start') {
+      const link = await anna.getByLabel('Link to share').inputValue()
+      await join(await openPhone(browser), link, 'Bo')
+      await button(anna, 'Start game').click()
+      // Another player's news arrives while the Host waits for the Game.
+      await join(await openPhone(browser), link, 'Cleo')
+      await expect(waitingList(anna)).toHaveCount(3)
+      // The first press still counts, so this one sends nothing.
+      await button(anna, 'Start game').click()
+    }
+    await expect.poll(() => lost).toBe(1)
+
+    await anna.clock.runFor(8000)
+    await expect(anna.getByText(LOST)).toBeVisible()
+    expect(lost).toBe(1)
+    losing = false
+    await anna.clock.runFor(1000)
+    await expect(anna.getByText(LOST)).toHaveCount(0)
+
+    if (type === 'create') {
+      await button(anna, 'Create session').click()
+      await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
+    } else {
+      await expect(waitingList(anna)).toHaveText(['Anna (you)', 'Bo Host', 'Cleo'])
+    }
+  })
+}

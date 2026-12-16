@@ -3,6 +3,9 @@ import { connect as connectTcp } from 'node:net'
 import WebSocket from 'ws'
 import { attachGameServer } from '../../server/game-server.mjs'
 
+// Later pages of a browser have higher numbers.
+let openings = 0
+
 // Starts the game's WebSocket endpoint on a free port.
 export async function startGameServer (options) {
   const httpServer = createServer()
@@ -40,6 +43,12 @@ export async function startGameServer (options) {
       devices.push(device)
       return device
     },
+    // Resolves once the server has read everything this device sent.
+    async hasRead (device) {
+      const { localPort, bytesWritten } = device.transport()
+      const end = [...sockets].find(socket => socket.remotePort === localPort)
+      while (end.bytesRead < bytesWritten) await new Promise(resolve => setImmediate(resolve))
+    },
     async stop () {
       devices.forEach(device => device.close())
       gameServer.close()
@@ -52,12 +61,14 @@ export async function startGameServer (options) {
 // `autoPong: false` is a device that went silent without closing its connection.
 export function connectDevice (url, options) {
   const socket = new WebSocket(url, { handshakeTimeout: 1000, ...options })
+  let transport
+  socket.once('upgrade', response => { transport = response.socket })
   const received = []
   const waiting = []
 
   socket.on('message', data => {
     const message = JSON.parse(data)
-    if (message.type === 'session') Object.assign(device, { key: message.key, claim: message.claim })
+    if (message.type === 'session') device.key = message.key
     const index = waiting.findIndex(w => !w.type || w.type === message.type)
     if (index > -1) {
       waiting.splice(index, 1)[0].resolve(message)
@@ -69,8 +80,6 @@ export function connectDevice (url, options) {
   const device = {
     // What this device needs to get its seat back, as a browser would keep it.
     key: null,
-    // Which opening of the link this device got its seat by.
-    claim: null,
     send (message) {
       socket.send(JSON.stringify(message))
     },
@@ -93,9 +102,9 @@ export function connectDevice (url, options) {
       return (await device.next('session')).session
     },
     // Opens the link of a Session, with the key of a seat if this browser has one.
-    // With a claim it is a page that connects again by itself. Resolves with the answer.
-    open (code, key, claim) {
-      device.send({ type: 'open', code, key, claim })
+    // Resolves with the answer. `opening` is the number of the page, a new one by default.
+    open (code, key, opening = ++openings) {
+      device.send({ type: 'open', code, key, opening })
       return device.next()
     },
     // Resolves with the close code once the connection has closed.
@@ -111,7 +120,8 @@ export function connectDevice (url, options) {
     // Stops taking notice of the server, which so cannot finish closing the connection.
     freeze () {
       socket.pause()
-    }
+    },
+    transport: () => transport
   }
   const closedWith = new Promise(resolve => socket.once('close', code => resolve(code)))
 

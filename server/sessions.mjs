@@ -21,17 +21,18 @@ const GAME_MESSAGES = {
 }
 
 // A player as they join a Session. Only their own device is sent the key, which gives
-// them their seat back on another connection. The claim counts the pages that had the
-// seat: the latest one has it.
-const newPlayer = (name, device) => ({ name, device, key: randomBytes(16).toString('base64url'), claim: 1, gamesWon: 0 })
+// them their seat back on another connection. A browser numbers its pages in the order
+// they were opened: `opening` is the number of the one that has the seat.
+function newPlayer (name, device, opening) {
+  return { name, device, opening: Number.isSafeInteger(opening) ? opening : 0, key: randomBytes(16).toString('base64url'), gamesWon: 0 }
+}
 
 function hasOnly (message, fields) {
   return Object.keys(message).every(key => fields.includes(key))
 }
 
-function isOpenRequest ({ code, key, claim }) {
-  return typeof code === 'string' && ['undefined', 'string'].includes(typeof key) &&
-    (claim === undefined || Number.isInteger(claim))
+function isOpenRequest ({ code, key, opening }) {
+  return typeof code === 'string' && ['undefined', 'string'].includes(typeof key) && Number.isSafeInteger(opening)
 }
 
 // Names are already trimmed. Normalize compatibility forms such as full-width
@@ -91,8 +92,8 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
 
   // A player gets the Session as they may see it, and is told which player they are.
   function sendTo (session, you) {
-    const { device, key, claim } = session.players[you]
-    device.send({ type: 'session', session: viewFor(session, you), you, key, claim })
+    const { device, key } = session.players[you]
+    device.send({ type: 'session', session: viewFor(session, you), you, key })
   }
 
   // A Host who is not connected passes the role to the next connected player in order.
@@ -118,7 +119,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   function create (device, message) {
     const name = message.name.trim()
     if (!nameAllowed(device, name)) return
-    const player = newPlayer(name, device)
+    const player = newPlayer(name, device, message.opening)
     const session = { code: newCode(), players: [player], host: player }
     sessions.set(session.code, session)
     seated.set(device, session)
@@ -142,13 +143,12 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (sameName) {
       return refuse(device, 'name-taken', `Someone in this session is already called ${sameName.name}. Choose another name.`)
     }
-    session.players.push(newPlayer(name, device))
+    session.players.push(newPlayer(name, device, message.opening))
     seated.set(device, session)
     update(session)
   }
 
-  // A device opens the link of a Session: back to its seat, or else free to join. A page
-  // that connects again by itself sends the claim it had.
+  // A device opens the link of a Session: back to its seat, or else free to join.
   function open (device, message) {
     const code = message.code.trim().toUpperCase()
     const session = sessions.get(code)
@@ -160,17 +160,16 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     const player = session.players[you]
     if (player.device === device) return sendTo(session, you)
     if (seated.has(device)) return refuseSecondSeat(device)
-    if (message.claim === undefined) player.claim++
-    else if (message.claim !== player.claim) return device.send({ type: 'replaced' })
-    // The device before may be the same phone on a connection that has not been noticed
-    // to be lost, or another tab. If it is closing already, the player did disconnect.
+    // An earlier page that connects again by itself leaves the seat to the latest.
+    if (message.opening < player.opening) return device.send({ type: 'replaced' })
+    // The player has left the device before, even if the server has not noticed yet that
+    // its connection is lost, or it is another tab. So a Host passes the role on.
     const before = player.device
-    if (!before.connected) leave(before)
-    player.device = device
-    seated.set(device, session)
-    seated.delete(before)
     before.send({ type: 'replaced' })
     before.close()
+    leave(before)
+    Object.assign(player, { device, opening: message.opening })
+    seated.set(device, session)
     update(session)
   }
 

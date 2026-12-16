@@ -214,7 +214,8 @@ export default {
       // player was away in between.
       const focused = this.$el.contains(document.activeElement) ? document.activeElement : null
       this.$nextTick(() => { if (focused && !focused.isConnected) this.$refs.heading.focus() })
-      if (!this.acted) return
+      // The change may be another player's, with the answer to this one's action to come.
+      if (!this.acted || this.$store.state.session.pending) return
       this.acted = false
       if (game.rerolls && this.canReroll) return
       this.$nextTick(() => this.$refs.heading.focus())

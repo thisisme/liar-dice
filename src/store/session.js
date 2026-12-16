@@ -1,5 +1,5 @@
 import { openConnection } from '../connection.js'
-import { forgetKey, saveKey, savedKey } from '../seats.js'
+import { nextOpening, saveKey, savedKey } from '../seats.js'
 
 // Which field a refusal from the server is about.
 const FIELD_FOR_REASON = {
@@ -33,6 +33,15 @@ function canSend ({ commit, state }, form) {
 
 // Kept outside the state: Vue must not make the socket reactive.
 let connection = null
+// The number of the form or action that was last sent.
+let sentId = null
+// The number of this page among those this browser opened.
+const opening = nextOpening()
+
+function sendForm ({ commit }, form, message) {
+  commit('sent', form)
+  sentId = connection.send(message)
+}
 
 export default {
   namespaced: true,
@@ -45,10 +54,9 @@ export default {
     session: null,
     // This device's place in play order.
     you: null,
-    // What gets this device its seat back after a lost connection.
-    key: null,
-    // Which opening of the link this is. A tab opened later has a higher one, and the seat.
-    claim: null,
+    // What gets this device its seat back. Read once: a key that another tab saves later
+    // is for a seat of that tab.
+    key: savedKey(codeFromLink()),
     // The form that was last sent, so a refusal is shown next to it.
     form: null,
     // True while the server has not answered the last form. Only one form is
@@ -66,14 +74,13 @@ export default {
       state.pending = true
       state.error = null
     },
-    session (state, { session, you, key, claim }) {
+    session (state, { session, you, key, answered }) {
       state.opening = false
       state.session = session
       state.you = you
       state.key = key
-      state.claim = claim
-      // Another player can join while the Host's start request is in flight.
-      if (state.pending && state.form === 'start' && !session.game) return
+      // Others can change the Session while this player's form or action is in flight.
+      if (state.pending && !answered) return
       state.pending = false
       state.error = null
     },
@@ -89,7 +96,6 @@ export default {
       state.session = null
       state.you = null
       state.key = null
-      state.claim = null
       if (error) state.error = { form: 'join-link', ...error }
     },
     // The front page takes over from the form for the link.
@@ -111,32 +117,27 @@ export default {
   actions: {
     connect ({ commit, state }) {
       const code = () => state.session?.code ?? state.linkCode
-      // The key this page last asked for its seat with.
-      let sentKey = null
       connection = openConnection({
         // Finds out what the link leads to, and gets this browser's seat back if it has one.
         greeting () {
-          if (!code()) return null
-          sentKey = state.key ?? savedKey(code())
-          return { type: 'open', code: code(), key: sentKey ?? undefined, claim: state.claim ?? undefined }
+          return code() && { type: 'open', code: code(), key: state.key ?? undefined, opening }
         },
         onMessage (message) {
-          // Only now: until the server answers, what the screen shows may be out of date.
+          // Only now, as the first message answers the greeting: until then, what the
+          // screen shows may be out of date.
           if (state.offline) commit('connected')
           if (message.type === 'session') {
             if (message.key !== state.key) saveKey(message.session.code, message.key)
-            commit('session', message)
+            commit('session', { ...message, answered: message.answers === sentId })
           } else if (message.type === 'invited') {
-            forgetKey(code(), sentKey)
             commit('seatless', {
               code: code(),
-              error: sentKey !== null && { field: 'name', message: 'You no longer have a place in this session. Type a name to join again.' }
+              error: state.key !== null && { field: 'name', message: 'You no longer have a place in this session. Type a name to join again.' }
             })
           } else if (message.type === 'replaced') {
             connection.stop()
             commit('disconnected', 'replaced')
           } else if (message.reason === 'session-ended') {
-            forgetKey(code(), sentKey)
             commit('seatless', { code: code(), error: { field: 'code', message: message.message } })
           } else if (message.type === 'error') {
             commit('refused', { form: state.form, field: FIELD_FOR_REASON[message.reason] ?? null, message: message.message })
@@ -152,27 +153,23 @@ export default {
       const { commit } = store
       if (!canSend(store, form)) return
       if (name.trim() === '') return commit('refused', { form, field: 'name', message: 'Type a name.' })
-      commit('sent', form)
-      connection.send({ type: 'create', name })
+      sendForm(store, form, { type: 'create', name, opening })
     },
     join (store, { form, code, name }) {
       const { commit } = store
       if (!canSend(store, form)) return
       if (code.trim() === '') return commit('refused', { form, field: 'code', message: 'Type the session code.' })
       if (name.trim() === '') return commit('refused', { form, field: 'name', message: 'Type a name.' })
-      commit('sent', form)
-      connection.send({ type: 'join', code, name })
+      sendForm(store, form, { type: 'join', code, name, opening })
     },
     start (store, counters) {
       if (!canSend(store, 'start')) return
-      store.commit('sent', 'start')
-      connection.send({ type: 'start', counters })
+      sendForm(store, 'start', { type: 'start', counters })
     },
     // What this player does in a Game: what their Turn asks for or, for the Host, play again.
     play (store, message) {
       if (!canSend(store, 'turn')) return
-      store.commit('sent', 'turn')
-      connection.send(message)
+      sendForm(store, 'turn', message)
     }
   }
 }

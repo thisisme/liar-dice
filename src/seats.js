@@ -16,9 +16,13 @@ export function saveKey (code, key) {
   } catch {}
 }
 
-// Only that key: another tab may have saved a newer one.
-export function forgetKey (code, key) {
+// Numbers the pages of this browser in the order they are opened, so that the server can
+// leave a seat with the latest.
+export function nextOpening () {
+  let opening = 1
   try {
-    if (localStorage.getItem(itemFor(code)) === key) localStorage.removeItem(itemFor(code))
+    opening = (Number.parseInt(localStorage.getItem('liars-dice-openings')) || 0) + 1
+    localStorage.setItem('liars-dice-openings', opening)
   } catch {}
+  return opening
 }

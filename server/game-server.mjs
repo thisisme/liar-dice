@@ -40,12 +40,15 @@ export function attachGameServer (httpServer, { hotReload, rollDie } = {}) {
   httpServer.on('upgrade', onUpgrade)
 
   wss.on('connection', ws => {
+    // The number of the message being handled, which its answer repeats. What a device
+    // is sent because of others has none, so it can tell that its own message got lost.
+    let answers
     const device = {
       get connected () {
         return ws.readyState === ws.OPEN
       },
       send (message) {
-        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message))
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ ...message, answers }))
       },
       close () {
         ws.close()
@@ -63,13 +66,16 @@ export function attachGameServer (httpServer, { hotReload, rollDie } = {}) {
     ws.on('message', data => {
       // A connection that is closing can still bring messages. Another may have its seat.
       if (ws.readyState !== ws.OPEN) return
+      let id
       let message
       try {
-        message = JSON.parse(data)
+        ({ id, ...message } = JSON.parse(data))
       } catch {
         message = null
       }
+      answers = Number.isSafeInteger(id) ? id : undefined
       sessions.receive(device, message)
+      answers = undefined
     })
   })
 
