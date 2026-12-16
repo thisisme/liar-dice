@@ -3,8 +3,8 @@ import { createSessions } from './sessions.mjs'
 
 // Owns upgrades on the public HTTP server. Vite supplies a separate,
 // non-listening HTTP server for hot reload in development.
-export function attachGameServer (httpServer, { hotReload } = {}) {
-  const sessions = createSessions()
+export function attachGameServer (httpServer, { hotReload, rollDie } = {}) {
+  const sessions = createSessions(rollDie)
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 })
 
   const onUpgrade = (request, socket, head) => {

@@ -21,7 +21,7 @@
 </linearGradient>
 <linearGradient id="e" y2="563.44" gradientUnits="userSpaceOnUse" x2="234.39" y1="84.058" x1="236.02">
 <stop stop-color="#dc0000" offset="0"/>
-<stop stop-color="#ff4747" offset="1"/>
+<stop stop-color="#dc0000" offset="1"/>
 </linearGradient>
 </defs>
 <rect ry="120" height="640" width="640" stroke="url(#f)" y="1.5899" x="1.6" stroke-width="3.2" fill="url(#g)"/>

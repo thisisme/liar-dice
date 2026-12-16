@@ -23,6 +23,31 @@
     </ol>
     <p>{{ session.players.length }} of 8 places taken.</p>
 
+    <form v-if="isHost" @submit.prevent="start">
+      <div class="field">
+        <label for="starting-counters">Starting counters</label>
+        <select
+          id="starting-counters"
+          ref="counters"
+          v-model="counters"
+          :aria-invalid="startError?.field === 'counters' ? 'true' : null"
+          :aria-describedby="startError?.field === 'counters' ? 'start-error' : null"
+        >
+          <option v-for="count in 10" :key="count" :value="count">{{ count }}</option>
+        </select>
+        <p v-if="startError?.field === 'counters'" id="start-error" class="field-error">{{ startError.message }}</p>
+      </div>
+      <p v-if="!enoughPlayers" id="start-requirement">At least two players are needed to start the game.</p>
+      <button
+        type="submit"
+        :disabled="!enoughPlayers"
+        :aria-describedby="startDescription"
+      >Start game</button>
+      <p v-if="startError && !startError.field" id="start-error" class="form-error">{{ startError.message }}</p>
+      <p class="visually-hidden" role="alert">{{ announcement }}</p>
+    </form>
+    <p v-else>The host starts the game.</p>
+
     <p class="visually-hidden" role="status">{{ status }}</p>
   </main>
 </template>
@@ -32,7 +57,9 @@ export default {
   name: 'WaitingList',
   data () {
     return {
-      status: ''
+      status: '',
+      counters: 3,
+      announcement: ''
     }
   },
   computed: {
@@ -42,11 +69,35 @@ export default {
     you () {
       return this.$store.state.session.you
     },
+    isHost () {
+      return this.session.players[this.you].host
+    },
+    enoughPlayers () {
+      return this.session.players.length >= 2
+    },
+    startError () {
+      const error = this.$store.state.session.error
+      return error?.form === 'start' ? error : null
+    },
+    startDescription () {
+      const ids = []
+      if (!this.enoughPlayers) ids.push('start-requirement')
+      if (this.startError && !this.startError.field) ids.push('start-error')
+      return ids.join(' ') || null
+    },
     link () {
       return `${location.origin}/?code=${this.session.code}`
     }
   },
   watch: {
+    startError (error) {
+      this.announcement = ''
+      if (!error) return
+      this.$nextTick(() => {
+        this.announcement = error.message
+        if (error.field === 'counters') this.$refs.counters.focus()
+      })
+    },
     // Read out who joins, as the list changes without anyone acting on this device.
     'session.players' (players, before) {
       const known = new Set(before.map(player => player.name))
@@ -61,6 +112,9 @@ export default {
     this.$refs.heading.focus()
   },
   methods: {
+    start () {
+      if (this.isHost && this.enoughPlayers) this.$store.dispatch('session/start', this.counters)
+    },
     async copyLink () {
       try {
         await navigator.clipboard.writeText(this.link)

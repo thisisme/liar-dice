@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { caseFold } from 'unicode-case-folding'
+import { rollOffForFirstTurn } from './roll-off.mjs'
 
 // Letters only, without I and O, so a code is easy to read out and type.
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -14,10 +15,10 @@ function sameNameKey (name) {
 }
 
 // All Sessions, held in memory only.
-export function createSessions () {
+export function createSessions (rollDie = () => randomInt(1, 7)) {
   const sessions = new Map()
-  // Devices that have a seat in a Session.
-  const seated = new WeakSet()
+  // The Session each seated device belongs to.
+  const seated = new WeakMap()
 
   function newCode () {
     let code
@@ -30,7 +31,12 @@ export function createSessions () {
   function snapshot (session) {
     return {
       code: session.code,
-      players: session.players.map(player => ({ name: player.name, host: player === session.host }))
+      players: session.players.map(player => ({
+        name: player.name,
+        host: player === session.host,
+        ...(session.game && { counters: player.counters })
+      })),
+      ...(session.game && { game: session.game })
     }
   }
 
@@ -62,7 +68,7 @@ export function createSessions () {
     const player = { name, device }
     const session = { code: newCode(), players: [player], host: player }
     sessions.set(session.code, session)
-    seated.add(device)
+    seated.set(device, session)
     sendToAll(session)
   }
 
@@ -74,6 +80,7 @@ export function createSessions () {
     if (!session) {
       return refuse(device, 'unknown-session', `There is no session with the code ${code}. Check the code and try again.`)
     }
+    if (session.game) return refuse(device, 'game-in-progress', 'This game has already started.')
     if (session.players.length >= MAX_PLAYERS) {
       return refuse(device, 'session-full', 'This session already has eight players.')
     }
@@ -83,7 +90,24 @@ export function createSessions () {
       return refuse(device, 'name-taken', `Someone in this session is already called ${sameName.name}. Choose another name.`)
     }
     session.players.push({ name, device })
-    seated.add(device)
+    seated.set(device, session)
+    sendToAll(session)
+  }
+
+  function start (device, { counters }) {
+    const session = seated.get(device)
+    if (session?.host.device !== device) {
+      return refuse(device, 'host-required', 'Only the host can start the game.')
+    }
+    if (session.game) return refuse(device, 'game-in-progress', 'This game has already started.')
+    if (session.players.length < 2) {
+      return refuse(device, 'too-few-players', 'At least two players are needed to start the game.')
+    }
+    if (!Number.isInteger(counters) || counters < 1 || counters > 10) {
+      return refuse(device, 'invalid-counters', 'Choose a whole number from 1 to 10 for starting counters.')
+    }
+    session.game = rollOffForFirstTurn(session.players.length, rollDie)
+    for (const player of session.players) player.counters = counters
     sendToAll(session)
   }
 
@@ -96,6 +120,8 @@ export function createSessions () {
         create(device, message)
       } else if (message?.type === 'join' && typeof message.name === 'string' && typeof message.code === 'string') {
         join(device, message)
+      } else if (message?.type === 'start' && Object.keys(message).every(key => key === 'type' || key === 'counters')) {
+        start(device, message)
       } else {
         refuse(device, 'bad-request', 'Something went wrong. Reload the page and try again.')
       }
