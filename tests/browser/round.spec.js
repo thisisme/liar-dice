@@ -185,6 +185,7 @@ test('after five aces only a Challenge is offered, and play stops at the last Co
   await expect(button(bo, 'Challenge')).toBeVisible()
   await expect(button(bo, 'Accept')).toHaveCount(0)
   await expect(bo.getByText('Nothing ranks higher, so you can only challenge.', { exact: true })).toBeVisible()
+  await expect(anna.getByText('Waiting for Bo to challenge.', { exact: true })).toBeVisible()
   await expectEveryScreenGood(bo)
   await button(bo, 'Challenge').click()
 

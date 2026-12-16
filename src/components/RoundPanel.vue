@@ -41,7 +41,7 @@
           <button type="button" @click="play({ type: 'challenge' })">Challenge</button>
         </div>
       </template>
-      <p v-else>Waiting for {{ turnName }} to accept or challenge.</p>
+      <p v-else>Waiting for {{ turnName }} to {{ mustChallenge ? 'challenge' : 'accept or challenge' }}.</p>
     </template>
     <p v-else>{{ stoppedText }}</p>
 
