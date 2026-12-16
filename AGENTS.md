@@ -2,7 +2,7 @@
 
 ## Goal
 
-A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. So far players can create and join a Session and see its waiting list. Keep the game rules and interface as they are unless the task asks to change them.
+A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. Players can create and join a Session. The Host can choose starting Counters and start a Game. Every device shows the opening roll-off, play order, Counters and first Turn. Keep the game rules and interface as they are unless the task asks to change them.
 
 ## First release
 
@@ -29,10 +29,13 @@ A change is verified when all of these pass:
 3. `npx eslint .` (`npm run lint` rewrites files).
 4. `npm test`: Vitest server tests, then Playwright browser tests at phone size with the axe-core accessibility check.
 5. One Session by hand, on `npm run preview` after the build, with three separate browser profiles or private windows:
-   - The first creates a Session with a name and sees "Waiting for players", a five-letter code and a link.
+   - The first creates a Session with a name and sees "Waiting for players", a five-letter code, a link and why they need another player before they can start.
    - The second opens the link, and the third types the code on the front page; each joins with a name.
-   - Every window shows the same players in joining order, with the creator marked as host.
+   - Every window shows the same players in joining order, with the creator marked as Host.
    - A name already in the Session, in any case, is refused next to the name field.
+   - The other players see that the Host starts the Game.
+   - The Host sees 3 as the default, picks a different number of starting Counters using the keyboard and starts the Game.
+   - Every window moves focus to the Game heading and shows the same roll-off, play order, Counters and first Turn. Opening the link in a new window and trying to join is refused.
 
 Report any step you could not run, in the PR body.
 
@@ -40,9 +43,9 @@ Report any step you could not run, in the PR body.
 
 Gaps that later first-release issues close. Change them only when the task is about them.
 
-- A player who closes or reloads the page keeps their place in the waiting list, with no way back to it and no sign that they left.
+- A player who closes or reloads the page keeps their seat, with no way back to it and no sign that they left.
 - Sessions stay in memory until the server restarts.
-- The waiting list has no start button: nobody can start a Game yet.
+- Play stops when the opening roll-off decides the first Turn.
 
 ## Conventions
 

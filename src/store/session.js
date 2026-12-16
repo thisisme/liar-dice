@@ -5,7 +5,8 @@ const FIELD_FOR_REASON = {
   'name-required': 'name',
   'name-too-long': 'name',
   'name-taken': 'name',
-  'unknown-session': 'code'
+  'unknown-session': 'code',
+  'invalid-counters': 'counters'
 }
 
 // Kept outside the state: Vue must not make the socket reactive.
@@ -16,7 +17,7 @@ export default {
   state: () => ({
     // The Session as the server last sent it, or null before joining.
     session: null,
-    // This device's place in the waiting list.
+    // This device's place in play order.
     you: null,
     // The form that was last sent, so a refusal is shown next to it.
     form: null,
@@ -36,6 +37,8 @@ export default {
     session (state, { session, you }) {
       state.session = session
       state.you = you
+      // Another player can join while the Host's start request is in flight.
+      if (state.pending && state.form === 'start' && !session.game) return
       state.pending = false
       state.error = null
     },
@@ -75,6 +78,11 @@ export default {
       if (name.trim() === '') return commit('refused', { form, field: 'name', message: 'Type a name.' })
       commit('sent', form)
       connection.send({ type: 'join', code, name })
+    },
+    start ({ commit, state }, counters) {
+      if (state.pending) return
+      commit('sent', 'start')
+      connection.send({ type: 'start', counters })
     }
   }
 }

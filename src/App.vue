@@ -3,30 +3,40 @@
   <p v-if="connectionLost" class="banner" role="alert">
     The connection to the game was lost. Reload the page to connect again.
   </p>
-  <WaitingList v-if="joined" />
+  <GameScreen v-if="gameStarted" />
+  <WaitingList v-else-if="joined" />
   <FrontPage v-else />
 </template>
 
 <script>
 import FrontPage from './components/FrontPage.vue'
+import GameScreen from './components/GameScreen.vue'
 import WaitingList from './components/WaitingList.vue'
 
 export default {
   name: 'app',
-  components: { FrontPage, WaitingList },
+  components: { FrontPage, GameScreen, WaitingList },
   computed: {
     joined () {
       return this.$store.state.session.session !== null
+    },
+    gameStarted () {
+      return this.$store.state.session.session?.game != null
+    },
+    pageTitle () {
+      if (this.gameStarted) return "Game in progress – Liar's Dice"
+      if (this.joined) return "Waiting for players – Liar's Dice"
+      return "Liar's Dice"
     },
     connectionLost () {
       return this.$store.state.session.connectionLost
     }
   },
   watch: {
-    joined: {
+    pageTitle: {
       immediate: true,
-      handler (joined) {
-        document.title = joined ? "Waiting for players – Liar's Dice" : "Liar's Dice"
+      handler (title) {
+        document.title = title
       }
     }
   },
@@ -102,8 +112,8 @@ a {
     font-weight: 600;
   }
 
-  input {
-    width: 100%;
+  input,
+  select {
     min-height: 2.75rem;
     padding: 0.5rem;
     border: 2px solid #595959;
@@ -114,7 +124,11 @@ a {
     font: inherit;
   }
 
-  input[aria-invalid='true'] {
+  input {
+    width: 100%;
+  }
+
+  [aria-invalid='true'] {
     border-color: $error;
   }
 }
@@ -145,6 +159,11 @@ button {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+
+button:disabled {
+  background: #595959;
+  cursor: default;
 }
 
 .code-line {

@@ -4,9 +4,9 @@ import WebSocket from 'ws'
 import { attachGameServer } from '../../server/game-server.mjs'
 
 // Starts the game's WebSocket endpoint on a free port.
-export async function startGameServer () {
+export async function startGameServer (options) {
   const httpServer = createServer()
-  const gameServer = attachGameServer(httpServer)
+  const gameServer = attachGameServer(httpServer, options)
   const sockets = new Set()
   httpServer.on('connection', socket => {
     sockets.add(socket)
