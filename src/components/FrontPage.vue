@@ -4,7 +4,9 @@
     <!-- Always present, so a refusal is read out even when focus cannot move to it -->
     <p class="visually-hidden" role="alert">{{ announcement }}</p>
 
-    <section v-if="linkCode" aria-labelledby="join-link-heading">
+    <p v-if="opening">Opening session {{ linkCode }}…</p>
+
+    <section v-else-if="linkCode" aria-labelledby="join-link-heading">
       <h2 id="join-link-heading">Join session {{ linkCode }}</h2>
       <form novalidate @submit.prevent="join('join-link', linkCode, names.link)">
         <TextField
@@ -75,48 +77,49 @@
 <script>
 import TextField from './TextField.vue'
 
-// A Session link carries its code: /?code=ABCDE. Anything else in the link is
-// ignored, so the front page is shown instead.
-function codeFromLink () {
-  const code = new URLSearchParams(location.search).get('code')?.trim().toUpperCase()
-  return /^[A-Z]{5}$/.test(code) ? code : null
-}
-
 export default {
   name: 'FrontPage',
   components: { TextField },
   data () {
     return {
-      linkCode: codeFromLink(),
       announcement: '',
       code: '',
       names: { create: '', join: '', link: '' }
     }
   },
   computed: {
+    linkCode () {
+      return this.$store.state.session.linkCode
+    },
+    opening () {
+      return this.$store.state.session.opening
+    },
     error () {
       return this.$store.state.session.error
     }
   },
   watch: {
     // Read out every refusal, the same one again too, and move to the field it is about.
-    error (error) {
-      this.announcement = ''
-      if (!error) return
-      // The link's Session does not exist, as with an old link after the server
-      // restarted. The invite form has no code to correct, so show the front page
-      // with the code and name kept, and the refusal next to the code there.
-      if (error.form === 'join-link' && error.field === 'code') {
-        this.code = this.linkCode
-        this.names.join = this.names.link
-        this.linkCode = null
-        this.$store.commit('session/refused', { ...error, form: 'join' })
-        return
+    // This page can also open with one, when the player has just lost their seat.
+    error: {
+      immediate: true,
+      handler (error) {
+        this.announcement = ''
+        if (!error) return
+        // The link's Session does not exist, or has ended. The invite form has no code to
+        // correct, so show the front page with the code and name kept, and the refusal
+        // next to the code there.
+        if (error.form === 'join-link' && error.field === 'code') {
+          this.code = this.linkCode
+          this.names.join = this.names.link
+          this.$store.commit('session/linkDropped')
+          return
+        }
+        this.$nextTick(() => {
+          this.announcement = error.message
+          if (error.field) this.$refs[`${error.form}-${error.field}`]?.focus()
+        })
       }
-      this.$nextTick(() => {
-        this.announcement = error.message
-        if (error.field) this.$refs[`${error.form}-${error.field}`]?.focus()
-      })
     }
   },
   methods: {

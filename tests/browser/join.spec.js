@@ -76,7 +76,7 @@ test('a refused join explains why, next to the field', async ({ browser }) => {
   await expectAccessible(stranger)
 })
 
-test('a link to a Session that does not exist explains why and lets the player type another code', async ({ browser }) => {
+test('the link of an ended Session says so at once and lets the player type another code', async ({ browser }) => {
   const anna = await openPhone(browser)
   const startForm = anna.getByRole('region', { name: 'Start a new session' })
   await startForm.getByLabel('Your name').fill('Anna')
@@ -85,21 +85,19 @@ test('a link to a Session that does not exist explains why and lets the player t
   const code = new URL(link).searchParams.get('code')
 
   const bo = await openPhone(browser, '/?code=IIIII')
-  await bo.getByLabel('Your name').fill('Bo')
-  await bo.getByRole('button', { name: 'Join session' }).click()
 
   const joinForm = bo.getByRole('region', { name: 'Join a session' })
   const codeField = joinForm.getByLabel('Session code')
-  const message = 'There is no session with the code IIIII. Check the code and try again.'
+  const message = 'Session IIIII has ended or does not exist. Start a new session, or check the code.'
   await expect(codeField).toHaveAccessibleDescription(message)
   await expect(codeField).toBeFocused()
   await expect(codeField).toHaveValue('IIIII')
   await expect(bo.getByRole('alert')).toHaveText(message)
-  await expect(joinForm.getByLabel('Your name')).toHaveValue('Bo')
   await expectAccessible(bo)
   await expectFitsScreen(bo)
 
   await codeField.fill(code)
+  await joinForm.getByLabel('Your name').fill('Bo')
   await joinForm.getByRole('button', { name: 'Join session' }).click()
 
   await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])

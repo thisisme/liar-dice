@@ -1,0 +1,317 @@
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
+import { accept, announce, FIVE_NINES, hiddenRoll, openRoll, roll, startGame } from './game-table.js'
+import { startGameServer } from './player-device.js'
+
+const MIXED = [1, 2, 2, 4, 6]
+
+const disconnected = session => session.players.filter(player => player.disconnected).map(player => player.name)
+
+// A waiting list with these players, who have all been told about each other.
+async function startSession (...names) {
+  const server = await startGameServer()
+  onTestFinished(() => server.stop())
+  const devices = []
+  let code
+  for (const name of names) {
+    const device = await server.connect()
+    if (devices.length) await device.join(code, name)
+    else code = (await device.create(name)).code
+    await Promise.all(devices.map(other => other.next('session')))
+    devices.push(device)
+  }
+  return { server, code, devices }
+}
+
+async function disconnect (device) {
+  device.close()
+  await device.closed()
+}
+
+describe('coming back', () => {
+  test('a player who returns in the waiting list has the same place, and the others see them leave and return', async () => {
+    const { server, code, devices: [anna, bo, cleo] } = await startSession('Anna', 'Bo', 'Cleo')
+
+    await disconnect(bo)
+    for (const other of [anna, cleo]) expect(disconnected((await other.next('session')).session)).toEqual(['Bo'])
+
+    const answer = await (await server.connect()).open(code, bo.key)
+
+    expect(answer).toMatchObject({ type: 'session', you: 1, key: bo.key })
+    for (const { session } of [answer, await anna.next('session'), await cleo.next('session')]) {
+      expect(session.players.map(player => player.name)).toEqual(['Anna', 'Bo', 'Cleo'])
+      expect(disconnected(session)).toEqual([])
+    }
+  })
+
+  test('a player who returns on their Turn gets the same Counters and dice, and plays on', async () => {
+    const { act, code, devices, server } = await startGame([MIXED, [5], [3]], { names: ['Anna', 'Bo'], counters: 4 })
+    await act(0, roll)
+    await act(0, announce('One pair', 2))
+    await act(1, accept)
+    await act(1, openRoll(0))
+    const [, before] = await act(1, hiddenRoll(1))
+    const { key } = devices[1]
+    await disconnect(devices[1])
+    const { session: toAnna } = await devices[0].next('session')
+    expect(toAnna.game).toMatchObject({ turn: 1, phase: 'announce' })
+    expect(toAnna.game).not.toHaveProperty('dice')
+
+    devices[1] = await server.connect()
+    const { session, you } = await devices[1].open(code, key)
+    await devices[0].next('session')
+
+    expect(you).toBe(1)
+    expect(session.game.dice).toEqual([5, 3, 2, 4, 6])
+    expect(session).toEqual(before)
+    const [view] = await act(1, announce('One pair', 3))
+    expect(view.game).toMatchObject({ turn: 0, phase: 'respond', announcement: { player: 1 } })
+  })
+
+  test('a player who may not see the hidden dice does not get them by returning', async () => {
+    const { act, code, devices, server } = await startGame([MIXED], { names: ['Anna', 'Bo'] })
+    await act(0, roll)
+    const { key } = devices[1]
+    await disconnect(devices[1])
+
+    const { session } = await (await server.connect()).open(code, key)
+
+    expect(session.game).toMatchObject({ turn: 0, phase: 'announce' })
+    expect(session.game).not.toHaveProperty('dice')
+  })
+
+  test('each player gets a different key, and never that of another player', async () => {
+    const { code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+
+    expect(anna.key).toMatch(/^[\w-]{20,}$/)
+    expect(bo.key).toMatch(/^[\w-]{20,}$/)
+    expect(anna.key).not.toBe(bo.key)
+    anna.send({ type: 'open', code, key: anna.key })
+    expect(JSON.stringify(await anna.next('session'))).not.toContain(bo.key)
+  })
+
+  test.each([undefined, 'not a key', ''])('without the right key there is no seat to return to: %s', async key => {
+    const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+    await disconnect(bo)
+    expect(disconnected((await anna.next('session')).session)).toEqual(['Bo'])
+    const stranger = await server.connect()
+
+    expect(await stranger.open(code, key)).toEqual({ type: 'invited' })
+
+    // The stranger can still join, under another name.
+    expect((await stranger.join(code, 'Cleo')).players).toHaveLength(3)
+  })
+
+  test('a key only works for its own Session', async () => {
+    const { server, devices: [anna] } = await startSession('Anna')
+    const { code } = await (await server.connect()).create('Bo')
+
+    expect(await (await server.connect()).open(code, anna.key)).toEqual({ type: 'invited' })
+  })
+
+  test('a malformed request to return is refused', async () => {
+    const { server, code } = await startSession('Anna')
+    const device = await server.connect()
+
+    for (const message of [{ type: 'open' }, { type: 'open', code: 5 }, { type: 'open', code, key: 5 }, { type: 'open', code, key: null }]) {
+      device.send(message)
+      expect(await device.next()).toMatchObject({ type: 'error', reason: 'bad-request' })
+    }
+  })
+
+  test('opening the link a second time moves the seat there, and the first device is told and cannot act', async () => {
+    const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+    const second = await server.connect()
+
+    expect(await second.open(code, anna.key)).toMatchObject({ type: 'session', you: 0 })
+
+    expect(await anna.next()).toEqual({ type: 'replaced' })
+    await anna.closed()
+    // Anna was never away, so is still the Host.
+    const { session } = await bo.next('session')
+    expect(disconnected(session)).toEqual([])
+    expect(session.players[0].host).toBe(true)
+    second.send({ type: 'start', counters: 3 })
+    expect((await second.next()).session.game).toBeDefined()
+    expect((await bo.next()).session.game).toBeDefined()
+  })
+
+  test('a device has one seat only, even with the key of another', async () => {
+    const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+    const cleo = await server.connect()
+    const { code: otherCode } = await cleo.create('Cleo')
+
+    expect(await anna.open(code, bo.key)).toMatchObject({ type: 'error', reason: 'already-joined' })
+    expect(await anna.open(otherCode, cleo.key)).toMatchObject({ type: 'error', reason: 'already-joined' })
+
+    // Bo and Cleo still have theirs.
+    expect(await bo.open(code, bo.key)).toMatchObject({ type: 'session', you: 1 })
+    expect(await cleo.open(otherCode, cleo.key)).toMatchObject({ type: 'session', you: 0 })
+  })
+
+  test('a seated device that asks again gets the Session, and nobody else hears of it', async () => {
+    const { code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+
+    expect(await anna.open(code, anna.key)).toMatchObject({ type: 'session', you: 0 })
+
+    // The next message Bo gets is the answer to their own.
+    bo.send({ type: 'start', counters: 3 })
+    expect(await bo.next()).toMatchObject({ type: 'error', reason: 'host-required' })
+  })
+
+  test('a device can check that its connection still works', async () => {
+    const { devices: [anna] } = await startSession('Anna')
+
+    anna.send({ type: 'ping' })
+
+    expect(await anna.next()).toEqual({ type: 'pong' })
+  })
+})
+
+describe('the Host role', () => {
+  const hosts = session => session.players.filter(player => player.host).map(player => player.name)
+
+  test('passes to the next connected player in order, who keeps it when the first Host returns', async () => {
+    const { server, code, devices: [anna, bo, cleo, dilan] } = await startSession('Anna', 'Bo', 'Cleo', 'Dilan')
+    await disconnect(bo)
+    for (const other of [anna, cleo, dilan]) expect(hosts((await other.next('session')).session)).toEqual(['Anna'])
+
+    await disconnect(anna)
+    for (const other of [cleo, dilan]) expect(hosts((await other.next('session')).session)).toEqual(['Cleo'])
+
+    const annaAgain = await server.connect()
+    expect(hosts((await annaAgain.open(code, anna.key)).session)).toEqual(['Cleo'])
+    for (const other of [cleo, dilan]) expect(hosts((await other.next('session')).session)).toEqual(['Cleo'])
+    annaAgain.send({ type: 'start', counters: 3 })
+    expect(await annaAgain.next()).toMatchObject({ type: 'error', reason: 'host-required' })
+    cleo.send({ type: 'start', counters: 3 })
+    expect((await cleo.next()).session.game).toBeDefined()
+  })
+
+  test('goes round from the last player in order to the first', async () => {
+    const { server, code, devices: [anna, bo, cleo] } = await startSession('Anna', 'Bo', 'Cleo')
+    await disconnect(anna)
+    await Promise.all([bo, cleo].map(device => device.next('session')))
+    const annaAgain = await server.connect()
+    await annaAgain.open(code, anna.key)
+    await Promise.all([bo, cleo].map(device => device.next('session')))
+    await disconnect(bo)
+    expect(hosts((await cleo.next('session')).session)).toEqual(['Cleo'])
+    await annaAgain.next('session')
+
+    await disconnect(cleo)
+
+    expect(hosts((await annaAgain.next('session')).session)).toEqual(['Anna'])
+  })
+
+  test('waits while nobody is connected, and then goes to the first to return', async () => {
+    const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+    await disconnect(bo)
+    await anna.next('session')
+    await disconnect(anna)
+
+    const { session } = await (await server.connect()).open(code, bo.key)
+
+    expect(hosts(session)).toEqual(['Bo'])
+    expect(disconnected(session)).toEqual(['Anna'])
+  })
+
+  test('stays with a Host who returns before anyone else', async () => {
+    const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+    await disconnect(bo)
+    await anna.next('session')
+    await disconnect(anna)
+
+    expect(hosts((await (await server.connect()).open(code, anna.key)).session)).toEqual(['Anna'])
+  })
+
+  test('goes to a newcomer when every other player is disconnected', async () => {
+    const { server, code, devices: [anna] } = await startSession('Anna')
+    await disconnect(anna)
+
+    expect(hosts(await (await server.connect()).join(code, 'Bo'))).toEqual(['Bo'])
+  })
+})
+
+describe('time', () => {
+  const MINUTE = 60 * 1000
+
+  afterEach(() => { vi.useRealTimers() })
+
+  test('a Session with nobody connected for an hour ends', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+    await disconnect(bo)
+    await anna.next('session')
+    vi.advanceTimersByTime(50 * MINUTE)
+    await disconnect(anna)
+    await served(server)
+
+    // The hour runs from when the last player left.
+    vi.advanceTimersByTime(59 * MINUTE)
+    const boAgain = await server.connect()
+    expect(await boAgain.open(code, bo.key)).toMatchObject({ type: 'session', you: 1 })
+
+    // It starts again each time, and someone who only looks does not keep the Session.
+    await disconnect(boAgain)
+    await served(server)
+    vi.advanceTimersByTime(59 * MINUTE)
+    const stranger = await server.connect()
+    expect(await stranger.open(code)).toEqual({ type: 'invited' })
+    vi.advanceTimersByTime(MINUTE)
+
+    const ended = {
+      type: 'error',
+      reason: 'session-ended',
+      message: `Session ${code} has ended or does not exist. Start a new session, or check the code.`
+    }
+    for (const key of [anna.key, bo.key, undefined]) expect(await stranger.open(code, key)).toEqual(ended)
+    stranger.send({ type: 'join', code, name: 'Cleo' })
+    expect(await stranger.next()).toMatchObject({ type: 'error', reason: 'unknown-session' })
+  })
+
+  test('the Game waits for a disconnected player for as long as someone is connected', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { act, code, devices, server } = await startGame([FIVE_NINES], { names: ['Anna', 'Bo'] })
+    await act(0, roll)
+    const { key } = devices[0]
+    await disconnect(devices[0])
+    await devices[1].next('session')
+
+    vi.advanceTimersByTime(5 * 60 * MINUTE)
+
+    const { session } = await (await server.connect()).open(code, key)
+    expect(session.game).toMatchObject({ turn: 0, phase: 'announce', dice: FIVE_NINES })
+    expect(session.players.map(({ counters }) => counters)).toEqual([3, 3])
+  })
+
+  test('a device that goes silent without closing its connection is disconnected within half a minute', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const server = await startGameServer()
+    onTestFinished(() => server.stop())
+    const anna = await server.connect()
+    const { code } = await anna.create('Anna')
+    const bo = await server.connect({ autoPong: false })
+    await bo.join(code, 'Bo')
+    await anna.next('session')
+
+    vi.advanceTimersByTime(MINUTE / 4)
+    // Anna's device answers the server's check before these.
+    for (let n = 0; n < 2; n++) {
+      anna.send({ type: 'ping' })
+      expect(await anna.next()).toEqual({ type: 'pong' })
+    }
+    vi.advanceTimersByTime(MINUTE / 4)
+
+    await bo.closed()
+    const { session } = await anna.next('session')
+    expect(disconnected(session)).toEqual(['Bo'])
+  })
+
+  // Resolves once the server has handled what happened before, such as a closed connection.
+  async function served (server) {
+    const device = await server.connect()
+    device.send({ type: 'ping' })
+    await device.next()
+    await disconnect(device)
+  }
+})

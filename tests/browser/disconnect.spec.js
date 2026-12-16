@@ -1,0 +1,285 @@
+import { test, expect } from '@playwright/test'
+import { openPhone } from './phones.js'
+import {
+  button, counters, expectDice, expectEveryScreenGood, FIVE_ACES, hiddenDice, join, openDice, PAIR_OF_TENS, readOut,
+  startGame, stopServer, turnHeading, yourDice
+} from './game-table.js'
+
+test.afterEach(stopServer)
+
+const LOST = 'The connection to the game was lost. Connecting again…'
+
+const waitingList = page => page.getByRole('list', { name: 'Players' }).getByRole('listitem')
+
+// Closes the page and keeps the browser, as a player who leaves. Resolves with a new page.
+async function closeAndOpen (page, link) {
+  const context = page.context()
+  await page.close()
+  return {
+    open: async () => {
+      const again = await context.newPage()
+      await again.goto(link)
+      return again
+    }
+  }
+}
+
+async function createSession (page, name) {
+  await page.goto('/')
+  await page.getByRole('region', { name: 'Start a new session' }).getByLabel('Your name').fill(name)
+  await button(page, 'Create session').click()
+  return page.getByLabel('Link to share').inputValue()
+}
+
+// Puts the connection of a page in the hands of the test: `cut` loses it as a network
+// does, `silence` leaves it open with nothing coming through, `restore` lets new ones work.
+async function controlConnection (page) {
+  let blocked = false
+  let routes = []
+  await page.routeWebSocket('**/ws', route => {
+    if (blocked) return route.close()
+    const connection = { route, server: route.connectToServer(), silent: false }
+    routes.push(connection)
+    route.onMessage(message => { if (!connection.silent) connection.server.send(message) })
+    connection.server.onMessage(message => { if (!connection.silent) route.send(message) })
+  })
+  return {
+    async cut () {
+      blocked = true
+      for (const { route, server } of routes) await Promise.all([route.close(), server.close()])
+      routes = []
+    },
+    silence () {
+      routes.forEach(connection => { connection.silent = true })
+    },
+    restore () {
+      blocked = false
+    }
+  }
+}
+
+test('a player closes the page on their Turn and reopens the link: same Counters and dice, while the others wait', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [PAIR_OF_TENS, [6]], { counters: 4 })
+  await button(anna, 'Roll the dice').click()
+  await button(anna, 'Announce').click()
+  await button(bo, 'Accept').click()
+  await yourDice(bo).nth(0).check()
+  await button(bo, 'Open roll').click()
+  await expectDice(openDice(anna), ['Ace'])
+
+  const { open } = await closeAndOpen(bo, link)
+
+  await expect(counters(anna).nth(1).getByText('Disconnected', { exact: true })).toBeVisible()
+  await expect(counters(anna).nth(0).getByText('Disconnected', { exact: true })).toHaveCount(0)
+  await expect(anna.getByText('Bo is disconnected. The game waits until they are back.', { exact: true })).toBeVisible()
+  await expect(readOut(anna)).toHaveText('Bo is disconnected.')
+  await expect(hiddenDice(anna)).toHaveCount(0)
+  await expectEveryScreenGood(anna)
+
+  const again = await open()
+
+  await expect(again.getByRole('heading', { name: 'Game in progress' })).toBeFocused()
+  await expect(turnHeading(again)).toHaveText('Your turn')
+  await expect(counters(again).nth(1)).toContainText('Bo (you)')
+  await expect(counters(again).nth(1)).toContainText('4 counters')
+  await expect(yourDice(again)).toHaveCount(5)
+  await expect(yourDice(again).nth(0)).toBeDisabled()
+  await expect(again.getByRole('checkbox', { name: 'Die 1: Ace Face up Thrown' })).toBeVisible()
+  await expect(again.getByRole('checkbox', { name: 'Die 5: Ace' })).toBeEnabled()
+  await expectEveryScreenGood(again)
+  await expect(anna.getByText('Disconnected', { exact: true })).toHaveCount(0)
+  await expect(readOut(anna)).toHaveText('Bo is back.')
+
+  await button(again, 'Announce').click()
+  await expect(turnHeading(anna)).toHaveText('Your turn')
+})
+
+test('in the waiting list, the Host role moves to the next connected player, who starts the Game', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const [bo, cleo] = [await openPhone(browser), await openPhone(browser)]
+  await join(bo, link, 'Bo')
+  await join(cleo, link, 'Cleo')
+
+  await anna.reload()
+
+  await expect(waitingList(anna)).toHaveText(['Anna (you)', 'Bo Host', 'Cleo'])
+  await expect(anna.getByRole('heading', { name: 'Waiting for players' })).toBeFocused()
+  await expect(button(anna, 'Start game')).toHaveCount(0)
+  await expect(readOut(cleo)).toHaveText('Anna is back.')
+
+  const { open } = await closeAndOpen(anna, link)
+  for (const page of [bo, cleo]) {
+    await expect(waitingList(page).nth(0)).toHaveText('Anna Disconnected')
+    await expect(readOut(page)).toHaveText('Anna is disconnected.')
+    await expectEveryScreenGood(page)
+  }
+  // The next Host after Bo is Cleo, as Anna is away.
+  await bo.close()
+  await expect(waitingList(cleo)).toHaveText(['Anna Disconnected', 'Bo Disconnected', 'Cleo (you) Host'])
+  await expect(readOut(cleo)).toHaveText('Bo is disconnected. You are now the host.')
+  await expectEveryScreenGood(cleo)
+
+  const annaAgain = await open()
+  await expect(waitingList(annaAgain)).toHaveText(['Anna (you)', 'Bo Disconnected', 'Cleo Host'])
+  await button(cleo, 'Start game').focus()
+  await cleo.keyboard.press('Enter')
+  await expect(annaAgain.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
+})
+
+test('a player who loses the connection gets back by themselves, and no action is lost unseen', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [FIVE_ACES], { counters: 2 })
+  const annaAgain = await (await closeAndOpen(anna, link)).open()
+  await expect(readOut(bo)).toHaveText('Anna is back.')
+  const connection = await controlConnection(annaAgain)
+  await annaAgain.reload()
+  await expect(turnHeading(annaAgain)).toHaveText('Your turn')
+
+  await connection.cut()
+
+  await expect(annaAgain.getByRole('alert').first()).toHaveText(LOST)
+  await expect(counters(bo).nth(0)).toContainText('Disconnected')
+  await button(annaAgain, 'Roll the dice').click()
+  await expect(annaAgain.getByText('You are not connected to the game. Try again in a moment.', { exact: true })).toBeVisible()
+  await expectEveryScreenGood(annaAgain)
+
+  connection.restore()
+
+  await expect(annaAgain.getByText(LOST)).toHaveCount(0)
+  await expect(counters(bo).nth(0)).not.toContainText('Disconnected')
+  await expect(annaAgain.getByText('You are not connected to the game. Try again in a moment.')).toHaveCount(0)
+  await button(annaAgain, 'Roll the dice').click()
+  await expectDice(hiddenDice(annaAgain), Array(5).fill('Ace'))
+})
+
+test('a phone that wakes up with a dead connection connects again', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  await anna.clock.install()
+  const connection = await controlConnection(anna)
+  const link = await createSession(anna, 'Anna')
+  connection.silence()
+  const bo = await openPhone(browser)
+  await join(bo, link, 'Bo')
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
+
+  await anna.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await anna.clock.runFor(10000)
+
+  await expect(waitingList(anna)).toContainText(['Anna (you)', 'Bo'])
+  await expect(anna.getByText(LOST)).toHaveCount(0)
+})
+
+test('a Host who is away in the page returns as a player, with focus on the screen', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const connection = await controlConnection(anna)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser)
+  await join(bo, link, 'Bo')
+  await button(anna, 'Start game').focus()
+
+  await connection.cut()
+  await expect(waitingList(bo)).toHaveText(['Anna Disconnected', 'Bo (you) Host'])
+  connection.restore()
+
+  await expect(waitingList(anna)).toHaveText(['Anna (you)', 'Bo Host'])
+  await expect(anna.getByRole('heading', { name: 'Waiting for players' })).toBeFocused()
+  await expect(readOut(anna)).toHaveText('Bo is now the host.')
+})
+
+test('a Host who is away after the Game cannot play again, and focus goes to the result', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [FIVE_ACES], { counters: 1 })
+  const annaAgain = await (await closeAndOpen(anna, link)).open()
+  // Bo became the Host. These reloads pass the role to Anna and back to Bo.
+  await expect(readOut(bo)).toHaveText('Anna is back.')
+  const connection = await controlConnection(bo)
+  await bo.reload()
+  await expect(readOut(annaAgain)).toHaveText('Bo is back.')
+  await button(annaAgain, 'Roll the dice').click()
+  await annaAgain.getByLabel('Hand', { exact: true }).selectOption('Five of a kind')
+  await button(annaAgain, 'Announce').click()
+  await annaAgain.reload()
+  await button(bo, 'Challenge').click()
+  await expect(turnHeading(bo)).toHaveText('Anna wins the game')
+  await button(bo, 'Play again').focus()
+
+  await connection.cut()
+  await expect(button(annaAgain, 'Play again')).toBeVisible()
+  await expect(readOut(annaAgain)).toHaveText('Bo is disconnected. You are now the host.')
+  connection.restore()
+
+  await expect(button(bo, 'Play again')).toHaveCount(0)
+  await expect(turnHeading(bo)).toBeFocused()
+  await expect(bo.getByText('The host can start another game.', { exact: true })).toBeVisible()
+})
+
+test('a second tab takes the seat over, and the first one says so and stays out of the way', async ({ browser }) => {
+  const first = await openPhone(browser)
+  const link = await createSession(first, 'Anna')
+  const bo = await openPhone(browser)
+  await join(bo, link, 'Bo')
+
+  const second = await first.context().newPage()
+  await second.goto(link)
+
+  await expect(waitingList(second)).toHaveText(['Anna (you) Host', 'Bo'])
+  const moved = 'You opened this session in another tab or window. Reload this page to play here instead.'
+  await expect(first.getByRole('alert').first()).toHaveText(moved)
+  await expectEveryScreenGood(first)
+  await button(first, 'Start game').click()
+  await expect(first.locator('form').getByText(moved, { exact: true }).first()).toBeVisible()
+  await expect(waitingList(second)).toHaveText(['Anna (you) Host', 'Bo'])
+
+  await first.reload()
+  await expect(waitingList(first)).toHaveText(['Anna (you) Host', 'Bo'])
+  await expect(second.getByRole('alert').first()).toHaveText(moved)
+})
+
+test('a player whose Session ends while they are away is told, and can start another', async ({ browser, baseURL }) => {
+  const { bo, link } = await startGame(browser, baseURL, [])
+  const code = new URL(link).searchParams.get('code')
+  // The server answers for this Session as it does once it has ended.
+  await bo.routeWebSocket('**/ws', route => {
+    const server = route.connectToServer()
+    route.onMessage(message => server.send(message.replaceAll(code, 'IIIII')))
+    server.onMessage(message => route.send(message.replaceAll('IIIII', code)))
+  })
+
+  await bo.reload()
+
+  const codeField = bo.getByRole('region', { name: 'Join a session' }).getByLabel('Session code')
+  const message = `Session ${code} has ended or does not exist. Start a new session, or check the code.`
+  await expect(codeField).toHaveAccessibleDescription(message)
+  await expect(bo.getByText(message, { exact: true }).last()).toBeVisible()
+  await expect(bo.getByRole('alert')).toHaveText(message)
+  await expectEveryScreenGood(bo)
+
+  await bo.getByRole('region', { name: 'Start a new session' }).getByLabel('Your name').fill('Bo')
+  await bo.keyboard.press('Enter')
+  await expect(waitingList(bo)).toHaveText(['Bo (you) Host'])
+})
+
+test('a link still opens a Session when the browser keeps nothing', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser, 'about:blank')
+  await bo.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get () { throw new DOMException('Blocked', 'SecurityError') } })
+  })
+
+  await join(bo, link, 'Bo')
+
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
+})
+
+test('the marks for disconnected players fit long names on a screen 320 CSS pixels wide', async ({ browser, baseURL }) => {
+  const names = ['W'.repeat(20), 'M'.repeat(20), 'm'.repeat(19) + 'w']
+  const { phones } = await startGame(browser, baseURL, [], { names, viewport: { width: 320, height: 640 } })
+  const [anna, bo, cleo] = phones
+
+  await anna.close()
+  await cleo.close()
+
+  await expect(counters(bo).getByText('Disconnected', { exact: true })).toHaveCount(2)
+  await expect(bo.getByText(`${names[0]} is disconnected. The game waits until they are back.`, { exact: true })).toBeVisible()
+  await expectEveryScreenGood(bo)
+})

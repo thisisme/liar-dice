@@ -4,6 +4,10 @@
     <!-- Always present, so each change is read out to a player who did not cause it -->
     <p class="visually-hidden" role="status">{{ status }}</p>
 
+    <p v-if="players[game.turn]?.disconnected">
+      <strong>{{ turnName }} is disconnected. The game waits until they are back.</strong>
+    </p>
+
     <div v-if="game.result">
       <p>{{ challengeText }}</p>
       <DiceRow :dice="game.result.dice" label="Revealed dice" />
@@ -64,7 +68,7 @@
       <p v-else>Waiting for {{ turnName }} to {{ mustChallenge ? 'challenge' : 'accept or challenge' }}.</p>
     </template>
     <template v-else>
-      <button v-if="players[you].host" type="button" @click="play({ type: 'play-again' })">Play again</button>
+      <button v-if="players[you].host" ref="playAgain" type="button" @click="play({ type: 'play-again' })">Play again</button>
       <p v-else>The host can start another game.</p>
     </template>
 
@@ -74,6 +78,7 @@
 
 <script>
 import { compareHands, higherAnnouncements } from '../../shared/hands.mjs'
+import { connectionNews } from '../connection-news.js'
 import { describeDice, describeHand } from '../hand-names.js'
 import AnnounceForm from './AnnounceForm.vue'
 import DiceRow from './DiceRow.vue'
@@ -194,6 +199,14 @@ export default {
     }
   },
   watch: {
+    // Comes before the Round, which is read out instead if it changed too.
+    players (players, before) {
+      const news = connectionNews(before, players, this.you)
+      if (news) this.status = news
+      // Another player became Host while this device was away: "Play again" is about to go.
+      const { playAgain, heading } = this.$refs
+      if (!players[this.you].host && playAgain && playAgain === document.activeElement) heading.focus()
+    },
     statusText (text) {
       this.status = text
     },
@@ -218,8 +231,8 @@ export default {
       return this.players[player].name
     },
     play (message) {
-      this.acted = true
       this.$store.dispatch('session/play', message)
+      this.acted = this.$store.state.session.pending
     }
   }
 }

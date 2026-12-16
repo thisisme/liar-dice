@@ -176,6 +176,7 @@ test('"Play again" leaves out players who are no longer connected, and their pla
   const [anna, bo, ...others] = game.devices
   bo.close()
   await bo.closed()
+  await others[0].next('session')
 
   anna.send(playAgain)
 
@@ -183,7 +184,10 @@ test('"Play again" leaves out players who are no longer connected, and their pla
   expect(you).toBe(1)
   expect(session.players.map(({ name }) => name)).toEqual(names.filter(name => name !== 'Bo'))
 
-  const boAgain = await (await game.server.connect()).join(game.code, 'Bo')
+  // Bo's old seat is gone, and with it the Games won.
+  const boDevice = await game.server.connect()
+  expect(await boDevice.open(game.code, bo.key)).toEqual({ type: 'invited' })
+  const boAgain = await boDevice.join(game.code, 'Bo')
   expect(playersOf(boAgain).slice(-2)).toEqual([['Hedda', false, 1], ['Bo', false, 0]])
 
   const ninth = await game.server.connect()
@@ -195,6 +199,7 @@ test('a Host left alone by "Play again" waits for another player', async () => {
   const { code, devices: [anna, bo], server } = await finishGame()
   bo.close()
   await bo.closed()
+  await anna.next('session')
 
   anna.send(playAgain)
   expect((await anna.next('session')).session.players).toHaveLength(1)

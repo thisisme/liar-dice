@@ -12,6 +12,7 @@
         <div>{{ player.counters }} {{ player.counters === 1 ? 'counter' : 'counters' }}</div>
         <strong v-if="player.counters === 0">Out</strong>
         <strong v-if="index === game.turn">Current turn</strong>
+        <strong v-if="player.disconnected">Disconnected</strong>
       </li>
     </ol>
 

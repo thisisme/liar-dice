@@ -189,7 +189,7 @@ describe('refusals', () => {
     anna.send({ type: 'create', name: 'Anna' })
     const createError = await anna.next('error')
 
-    const expected = { type: 'error', reason: 'already-joined', message: 'You are already in a session. Reload the page to start again.' }
+    const expected = { type: 'error', reason: 'already-joined', message: 'You are already in a session. Open the front page to start another.' }
     expect(joinError).toEqual(expected)
     expect(createError).toEqual(expected)
   })

@@ -1,7 +1,10 @@
 <!-- No wrapper element: Vue 3 mounts inside #app from index.html, which the styles below target. -->
 <template>
-  <p v-if="connectionLost" class="banner" role="alert">
-    The connection to the game was lost. Reload the page to connect again.
+  <p v-if="offline === 'lost'" class="banner" role="alert">
+    The connection to the game was lost. Connecting again…
+  </p>
+  <p v-else-if="offline === 'replaced'" class="banner" role="alert">
+    You opened this session in another tab or window. Reload this page to play here instead.
   </p>
   <GameScreen v-if="gameStarted" />
   <WaitingList v-else-if="joined" />
@@ -29,8 +32,8 @@ export default {
       if (this.joined) return "Waiting for players – Liar's Dice"
       return "Liar's Dice"
     },
-    connectionLost () {
-      return this.$store.state.session.connectionLost
+    offline () {
+      return this.$store.state.session.offline
     }
   },
   watch: {

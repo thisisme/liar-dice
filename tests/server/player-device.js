@@ -35,8 +35,8 @@ export async function startGameServer (options) {
       })
     },
     // Connects a player device: it sends and receives the messages a browser does.
-    async connect () {
-      const device = await connectDevice(url)
+    async connect (options) {
+      const device = await connectDevice(url, options)
       devices.push(device)
       return device
     },
@@ -49,13 +49,15 @@ export async function startGameServer (options) {
   }
 }
 
-export function connectDevice (url) {
-  const socket = new WebSocket(url, { handshakeTimeout: 1000 })
+// `autoPong: false` is a device that went silent without closing its connection.
+export function connectDevice (url, options) {
+  const socket = new WebSocket(url, { handshakeTimeout: 1000, ...options })
   const received = []
   const waiting = []
 
   socket.on('message', data => {
     const message = JSON.parse(data)
+    if (message.type === 'session') device.key = message.key
     const index = waiting.findIndex(w => !w.type || w.type === message.type)
     if (index > -1) {
       waiting.splice(index, 1)[0].resolve(message)
@@ -65,6 +67,8 @@ export function connectDevice (url) {
   })
 
   const device = {
+    // What this device needs to get its seat back, as a browser would keep it.
+    key: null,
     send (message) {
       socket.send(JSON.stringify(message))
     },
@@ -85,6 +89,12 @@ export function connectDevice (url) {
     async join (code, name) {
       device.send({ type: 'join', code, name })
       return (await device.next('session')).session
+    },
+    // Opens the link of a Session, with the key of a seat if this browser has one.
+    // Resolves with the server's answer.
+    open (code, key) {
+      device.send({ type: 'open', code, key })
+      return device.next()
     },
     // Resolves with the close code once the connection has closed.
     closed () {

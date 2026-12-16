@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import { caseFold } from 'unicode-case-folding'
 import { createGame } from './game.mjs'
 
@@ -7,6 +7,8 @@ const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
 const CODE_LENGTH = 5
 const MAX_PLAYERS = 8
 const MAX_NAME_LENGTH = 20
+// How long a Session lasts with nobody connected.
+const ABANDONED_AFTER = 60 * 60 * 1000
 
 // What a seated device can send during a Game, with the fields each message has.
 const GAME_MESSAGES = {
@@ -18,12 +20,15 @@ const GAME_MESSAGES = {
   challenge: ['type']
 }
 
-// A player as they join a Session.
-const newPlayer = (name, device) => ({ name, device, gamesWon: 0 })
+// A player as they join a Session. Only their own device is sent the key, which gives
+// them their seat back on another connection.
+const newPlayer = (name, device) => ({ name, device, key: randomBytes(16).toString('base64url'), gamesWon: 0 })
 
 function hasOnly (message, fields) {
   return Object.keys(message).every(key => fields.includes(key))
 }
+
+const isOpenRequest = ({ code, key }) => typeof code === 'string' && (key === undefined || typeof key === 'string')
 
 // Names are already trimmed. Normalize compatibility forms such as full-width
 // letters and use Unicode's locale-independent case folding for comparison.
@@ -53,6 +58,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
         name: player.name,
         host: player === session.host,
         gamesWon: player.gamesWon,
+        ...(!player.device.connected && { disconnected: true }),
         ...(session.game && { counters: session.game.counters(index) })
       })),
       ...(session.game && { game: session.game.viewFor(you) })
@@ -61,6 +67,10 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
 
   function refuse (device, reason, message) {
     device.send({ type: 'error', reason, message })
+  }
+
+  function refuseSecondSeat (device) {
+    refuse(device, 'already-joined', 'You are already in a session. Open the front page to start another.')
   }
 
   function nameAllowed (device, name) {
@@ -75,9 +85,30 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     return true
   }
 
-  // Every player gets the Session as they may see it, and is told which player they are.
-  function sendToAll (session) {
-    session.players.forEach((player, you) => player.device.send({ type: 'session', session: viewFor(session, you), you }))
+  // A player gets the Session as they may see it, and is told which player they are.
+  function sendTo (session, you) {
+    const { device, key } = session.players[you]
+    device.send({ type: 'session', session: viewFor(session, you), you, key })
+  }
+
+  // A Host who is not connected passes the role to the next connected player in order.
+  function passOnHost ({ players, host }) {
+    const place = players.indexOf(host)
+    const inOrder = [...players.slice(place), ...players.slice(0, place)]
+    return inOrder.find(player => player.device.connected) ?? host
+  }
+
+  // After every change to the Session or to who is connected.
+  function update (session) {
+    session.host = passOnHost(session)
+    clearTimeout(session.ending)
+    if (session.players.some(player => player.device.connected)) {
+      session.players.forEach((_, you) => sendTo(session, you))
+    } else {
+      session.ending = setTimeout(() => sessions.delete(session.code), ABANDONED_AFTER)
+      // Does not keep a server that is stopping.
+      session.ending.unref()
+    }
   }
 
   function create (device, message) {
@@ -87,7 +118,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     const session = { code: newCode(), players: [player], host: player }
     sessions.set(session.code, session)
     seated.set(device, session)
-    sendToAll(session)
+    update(session)
   }
 
   function join (device, message) {
@@ -109,7 +140,36 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     }
     session.players.push(newPlayer(name, device))
     seated.set(device, session)
-    sendToAll(session)
+    update(session)
+  }
+
+  // A device opens the link of a Session: back to its seat, or else free to join.
+  function open (device, message) {
+    const code = message.code.trim().toUpperCase()
+    const session = sessions.get(code)
+    if (!session) {
+      return refuse(device, 'session-ended', `Session ${code} has ended or does not exist. Start a new session, or check the code.`)
+    }
+    const you = session.players.findIndex(player => player.key === message.key)
+    if (you === -1) return device.send({ type: 'invited' })
+    const player = session.players[you]
+    if (player.device === device) return sendTo(session, you)
+    if (seated.has(device)) return refuseSecondSeat(device)
+    // The latest device has the seat. The one before may be the same phone on a
+    // connection that has not been noticed to be lost, or another tab.
+    const before = player.device
+    player.device = device
+    seated.set(device, session)
+    seated.delete(before)
+    before.send({ type: 'replaced' })
+    before.close()
+    update(session)
+  }
+
+  function leave (device) {
+    const session = seated.get(device)
+    // "Play again" may have left this player out already.
+    if (session?.players.some(player => player.device === device)) update(session)
   }
 
   function start (device, { counters }) {
@@ -125,7 +185,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
       return refuse(device, 'invalid-counters', 'Choose a whole number from 1 to 10 for starting counters.')
     }
     session.game = createGame({ playerCount: session.players.length, counters, rollDie })
-    sendToAll(session)
+    update(session)
   }
 
   function play (device, message) {
@@ -137,7 +197,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     // Nobody can act once a Game is over, so each win is counted once.
     const winner = session.game.winner()
     if (winner !== null) session.players[winner].gamesWon++
-    sendToAll(session)
+    update(session)
   }
 
   // Back to the waiting list, without the players who are no longer connected.
@@ -150,14 +210,22 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (session.game.winner() === null) return refuse(device, 'game-in-progress', 'This game is not over yet.')
     session.game = null
     session.players = session.players.filter(player => player.device.connected)
-    sendToAll(session)
+    update(session)
   }
 
   return {
+    // Takes note that a player device is no longer connected.
+    leave,
+
     // Handles one message from a player device. Anything malformed is refused.
     receive (device, message) {
       if (seated.has(device) && (message?.type === 'create' || message?.type === 'join')) {
-        refuse(device, 'already-joined', 'You are already in a session. Reload the page to start again.')
+        refuseSecondSeat(device)
+      } else if (message?.type === 'ping' && hasOnly(message, ['type'])) {
+        // A browser cannot otherwise tell whether its connection still works.
+        device.send({ type: 'pong' })
+      } else if (message?.type === 'open' && isOpenRequest(message)) {
+        open(device, message)
       } else if (message?.type === 'create' && typeof message.name === 'string') {
         create(device, message)
       } else if (message?.type === 'join' && typeof message.name === 'string' && typeof message.code === 'string') {
