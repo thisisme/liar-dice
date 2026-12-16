@@ -36,8 +36,8 @@ test('the Host starts a Game and every device sees the Counters, play order and 
   const session = {
     code,
     players: [
-      { name: 'Anna', host: true, counters: 10 },
-      { name: 'Bo', host: false, counters: 10 }
+      { name: 'Anna', host: true, gamesWon: 0, counters: 10 },
+      { name: 'Bo', host: false, gamesWon: 0, counters: 10 }
     ],
     game: {
       turn: 1,

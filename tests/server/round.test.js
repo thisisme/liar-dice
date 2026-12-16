@@ -1,60 +1,7 @@
-import { afterEach, expect, test } from 'vitest'
-import { startGameServer } from './player-device.js'
-
-let server
-
-afterEach(async () => { await server?.stop() })
-
-const FIVE_NINES = [1, 1, 1, 1, 1]
-const FIVE_ACES = [6, 6, 6, 6, 6]
-
-// Starts a Game in which Anna (player 0) wins the roll-off and starts. Each later
-// throw of five dice comes from `throws`. `everyone` is each player's latest view.
-async function startGame (throws, { names = ['Anna', 'Bo', 'Cleo'], counters = 3 } = {}) {
-  const rollOff = names.map((_, player) => player === 0 ? FIVE_ACES : FIVE_NINES)
-  const dice = [...rollOff, ...throws].flat()
-  server = await startGameServer({
-    rollDie () {
-      if (!dice.length) throw new Error('The Game used more dice than expected.')
-      return dice.shift()
-    }
-  })
-  const devices = [await server.connect()]
-  const { code } = await devices[0].create(names[0])
-  for (const name of names.slice(1)) {
-    const device = await server.connect()
-    await device.join(code, name)
-    await Promise.all(devices.map(other => other.next('session')))
-    devices.push(device)
-  }
-
-  const everyone = () => Promise.all(devices.map(async device => (await device.next()).session))
-  return {
-    devices,
-    views: await act(0, { type: 'start', counters }),
-    act,
-    // Sends a message that must be refused, and resolves with the reason.
-    async refused (player, message) {
-      devices[player].send(message)
-      const answer = await devices[player].next()
-      expect(answer.type).toBe('error')
-      return answer.reason
-    }
-  }
-
-  // One player acts, and every device gets the new state. Resolves with what each received.
-  async function act (player, message) {
-    devices[player].send(message)
-    return everyone()
-  }
-}
-
-const announce = (hand, ...faces) => ({ type: 'announce', hand, faces })
-const roll = { type: 'roll' }
-const accept = { type: 'accept' }
-const challenge = { type: 'challenge' }
-const openRoll = die => ({ type: 'open-roll', die })
-const hiddenRoll = (...dice) => ({ type: 'hidden-roll', dice })
+import { expect, test } from 'vitest'
+import {
+  accept, announce, challenge, FIVE_ACES, FIVE_NINES, hiddenRoll, openRoll, roll, startGame
+} from './game-table.js'
 
 test('the starter throws all five dice hidden, and only the starter receives them', async () => {
   const { views: [before], act } = await startGame([[1, 2, 2, 4, 6]])
@@ -296,7 +243,7 @@ test('only the player whose Turn it is can act, and only as the moment allows', 
 })
 
 test('a device without a Game in progress cannot play', async () => {
-  await startGame([])
+  const { server } = await startGame([])
   const stranger = await server.connect()
   const waiting = await server.connect()
   await waiting.create('Dilan')
@@ -323,20 +270,6 @@ test('no message can choose the dice or act for another player', async () => {
   ]) {
     expect(await refused(0, message)).toBe('bad-request')
   }
-})
-
-test('play stops when a player loses their last Counter', async () => {
-  const { act, refused } = await startGame([[1, 2, 2, 4, 6]], { counters: 1 })
-  await act(0, roll)
-  await act(0, announce('One pair', 2))
-
-  const views = await act(1, challenge)
-
-  for (const view of views) {
-    expect(view.players.map(player => player.counters)).toEqual([1, 0, 1])
-    expect(view.game).toMatchObject({ turn: null, phase: 'stopped', result: { loser: 1 } })
-  }
-  for (const player of [0, 1, 2]) expect(await refused(player, roll)).toBe('not-your-turn')
 })
 
 test('a message whose type is not text is refused and the Game goes on', async () => {
@@ -500,7 +433,6 @@ test('which of two equal dice is face up does not tell the next player which one
     await act(1, hiddenRoll(hidden))
     await act(1, announce('One pair', 2))
     const [anna] = await act(0, accept)
-    await server.stop()
     return anna.game
   }
 

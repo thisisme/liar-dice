@@ -27,6 +27,9 @@ export function attachGameServer (httpServer, { hotReload, rollDie } = {}) {
 
   wss.on('connection', ws => {
     const device = {
+      get connected () {
+        return ws.readyState === ws.OPEN
+      },
       send (message) {
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message))
       }

@@ -18,6 +18,9 @@ const GAME_MESSAGES = {
   challenge: ['type']
 }
 
+// A player as they join a Session.
+const newPlayer = (name, device) => ({ name, device, gamesWon: 0 })
+
 function hasOnly (message, fields) {
   return Object.keys(message).every(key => fields.includes(key))
 }
@@ -49,6 +52,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
       players: session.players.map((player, index) => ({
         name: player.name,
         host: player === session.host,
+        gamesWon: player.gamesWon,
         ...(session.game && { counters: session.game.counters(index) })
       })),
       ...(session.game && { game: session.game.viewFor(you) })
@@ -79,7 +83,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   function create (device, message) {
     const name = message.name.trim()
     if (!nameAllowed(device, name)) return
-    const player = { name, device }
+    const player = newPlayer(name, device)
     const session = { code: newCode(), players: [player], host: player }
     sessions.set(session.code, session)
     seated.set(device, session)
@@ -103,7 +107,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (sameName) {
       return refuse(device, 'name-taken', `Someone in this session is already called ${sameName.name}. Choose another name.`)
     }
-    session.players.push({ name, device })
+    session.players.push(newPlayer(name, device))
     seated.set(device, session)
     sendToAll(session)
   }
@@ -130,6 +134,22 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     const player = session.players.findIndex(player => player.device === device)
     const refusal = session.game.act(player, message)
     if (refusal) return refuse(device, refusal.reason, refusal.message)
+    // Nobody can act once a Game is over, so each win is counted once.
+    const winner = session.game.winner()
+    if (winner !== null) session.players[winner].gamesWon++
+    sendToAll(session)
+  }
+
+  // Back to the waiting list, without the players who are no longer connected.
+  function playAgain (device) {
+    const session = seated.get(device)
+    if (session?.host.device !== device) {
+      return refuse(device, 'host-required', 'Only the host can start another game.')
+    }
+    if (!session.game) return refuse(device, 'no-game', 'The game has not started.')
+    if (session.game.winner() === null) return refuse(device, 'game-in-progress', 'This game is not over yet.')
+    session.game = null
+    session.players = session.players.filter(player => player.device.connected)
     sendToAll(session)
   }
 
@@ -144,6 +164,8 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
         join(device, message)
       } else if (message?.type === 'start' && hasOnly(message, ['type', 'counters'])) {
         start(device, message)
+      } else if (message?.type === 'play-again' && hasOnly(message, ['type'])) {
+        playAgain(device)
       } else if (typeof message?.type === 'string' && Object.hasOwn(GAME_MESSAGES, message.type) && hasOnly(message, GAME_MESSAGES[message.type])) {
         play(device, message)
       } else {

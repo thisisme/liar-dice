@@ -9,7 +9,10 @@
       <DiceRow :dice="game.result.dice" label="Revealed dice" />
       <p>{{ shownText }}</p>
       <p><strong>{{ lossText }}</strong></p>
+      <p v-if="outText">{{ outText }}</p>
     </div>
+
+    <p v-if="youAreOut && game.phase !== 'over'">You are out of the game, but you can keep watching.</p>
 
     <p v-if="game.announcement">
       {{ nameOf(game.announcement.player) }} announced <strong>{{ announced }}</strong>.
@@ -60,7 +63,10 @@
       </template>
       <p v-else>Waiting for {{ turnName }} to {{ mustChallenge ? 'challenge' : 'accept or challenge' }}.</p>
     </template>
-    <p v-else>{{ stoppedText }}</p>
+    <template v-else>
+      <button v-if="players[you].host" type="button" @click="play({ type: 'play-again' })">Play again</button>
+      <p v-else>The host can start another game.</p>
+    </template>
 
     <p class="form-error" role="alert">{{ error }}</p>
   </section>
@@ -87,8 +93,14 @@ export default {
     game () {
       return this.$store.state.session.session.game
     },
+    players () {
+      return this.$store.state.session.session.players
+    },
     you () {
       return this.$store.state.session.you
+    },
+    youAreOut () {
+      return this.players[this.you].counters === 0
     },
     yourTurn () {
       return this.game.turn === this.you
@@ -97,7 +109,7 @@ export default {
       return this.game.turn === null ? null : this.nameOf(this.game.turn)
     },
     heading () {
-      if (this.game.phase === 'stopped') return 'Play has stopped'
+      if (this.game.phase === 'over') return this.winnerText
       return this.yourTurn ? 'Your turn' : `${this.turnName}'s turn`
     },
     // Once you have Accepted, while there are dice you have not thrown this Turn.
@@ -138,17 +150,22 @@ export default {
     lossText () {
       return `${this.nameOf(this.game.result.loser)} puts a counter in the pot.`
     },
-    stoppedText () {
-      return `${this.nameOf(this.game.result.loser)} has no counters left, so play stops here.`
+    // Empty while the player who lost the Counter has more.
+    outText () {
+      const { loser } = this.game.result
+      return this.players[loser].counters === 0 ? `${this.nameOf(loser)} has no counters left and is out of the game.` : ''
+    },
+    winnerText () {
+      return `${this.nameOf(this.game.winner)} wins the game`
     },
     // What just happened and what comes next, as one text for screen readers. It names
     // hidden dice only when the server sent them to this player.
     statusText () {
       const { phase, announcement, dice, result, rerolls } = this.game
       const next = this.yourTurn ? 'Your turn.' : `${this.turnName}'s turn.`
-      if (phase === 'roll' || phase === 'stopped') {
-        const outcome = result ? `${this.challengeText} ${this.shownText} ${this.lossText} ` : ''
-        if (phase === 'stopped') return outcome + this.stoppedText
+      if (phase === 'roll' || phase === 'over') {
+        const outcome = result ? `${this.challengeText} ${this.shownText} ${this.lossText} ${this.outText && `${this.outText} `}` : ''
+        if (phase === 'over') return `${outcome}${this.winnerText}.`
         return outcome + next + (this.yourTurn ? ' Roll the dice.' : '')
       }
       if (phase === 'announce' && rerolls) {
@@ -198,7 +215,7 @@ export default {
   },
   methods: {
     nameOf (player) {
-      return this.$store.state.session.session.players[player].name
+      return this.players[player].name
     },
     play (message) {
       this.acted = true

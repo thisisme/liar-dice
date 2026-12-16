@@ -1,55 +1,11 @@
 import { test, expect } from '@playwright/test'
-import { expectAccessible, expectFitsScreen, openPhone, serveWithDice } from './phones.js'
+import { expectFitsScreen } from './phones.js'
+import {
+  button, counters, expectDice, expectEveryScreenGood, hiddenDice, openDice, PAIR_OF_TENS, readOut, revealedDice,
+  startGame, stopServer, turnHeading, yourDice
+} from './game-table.js'
 
-const ANNA_STARTS = [[6, 6, 6, 6, 6], [1, 1, 1, 1, 1]]
-const PAIR_OF_TENS = [2, 2, 3, 5, 6]
-
-let server
-
-test.afterEach(async () => { await server?.stop() })
-
-// Two phones in a Game that Anna starts. Everything each phone receives is kept.
-async function startGame (browser, baseURL, throws, { counters = 3, names = ['Anna', 'Bo'], ...phone } = {}) {
-  server = await serveWithDice(baseURL, [...ANNA_STARTS, ...throws])
-  const anna = await openPhone(browser, 'about:blank', phone)
-  const bo = await openPhone(browser, 'about:blank', phone)
-  for (const page of [anna, bo]) {
-    page.received = []
-    page.on('websocket', socket => socket.on('framereceived', ({ payload }) => page.received.push(JSON.parse(payload))))
-  }
-  await anna.goto(server.url)
-  await anna.getByRole('region', { name: 'Start a new session' }).getByLabel('Your name').fill(names[0])
-  await anna.getByRole('button', { name: 'Create session' }).click()
-  await bo.goto(await anna.getByLabel('Link to share').inputValue())
-  await bo.getByLabel('Your name').fill(names[1])
-  await bo.getByRole('button', { name: 'Join session' }).click()
-  await anna.getByLabel('Starting counters').selectOption(String(counters))
-  await anna.getByRole('button', { name: 'Start game' }).click()
-  await expect(bo.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
-  return { anna, bo }
-}
-
-const hiddenDice = page => page.getByRole('group', { name: 'Hidden dice' }).getByRole('img')
-const openDice = page => page.getByRole('group', { name: 'Open dice' }).getByRole('img')
-// The dice of a player who can Reroll, as checkboxes.
-const yourDice = page => page.getByRole('group', { name: 'Your dice' }).getByRole('checkbox')
-const revealedDice = page => page.getByRole('group', { name: 'Revealed dice' }).getByRole('img')
-const readOut = page => page.getByRole('status')
-const button = (page, name) => page.getByRole('button', { name, exact: true })
-const turnHeading = page => page.getByRole('heading', { level: 2 }).first()
-const counters = page => page.getByRole('list', { name: 'Play order' }).getByRole('listitem')
-
-async function expectDice (dice, faces) {
-  await expect(dice).toHaveCount(faces.length)
-  for (const [index, face] of faces.entries()) await expect(dice.nth(index)).toHaveAccessibleName(face)
-}
-
-async function expectEveryScreenGood (...pages) {
-  for (const page of pages) {
-    await expectFitsScreen(page)
-    await expectAccessible(page)
-  }
-}
+test.afterEach(stopServer)
 
 test('two players play a Round and the challenger starts the next one', async ({ browser, baseURL }) => {
   const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS, [1, 2, 3, 4, 5]])
@@ -307,8 +263,8 @@ test('changing one face keeps the other if it is still allowed, and Announces wh
   await expect(bo.getByText('Anna announced Two pair, Jacks and Nines.', { exact: true })).toBeVisible()
 })
 
-test('after five aces only a Challenge is offered, and play stops at the last Counter', async ({ browser, baseURL }) => {
-  const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS], { counters: 1 })
+test('after five aces only a Challenge is offered', async ({ browser, baseURL }) => {
+  const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS])
   await button(anna, 'Roll the dice').click()
   await anna.getByLabel('Hand', { exact: true }).selectOption('Five of a kind')
   await anna.getByLabel('Face').selectOption('Ace')
@@ -320,14 +276,7 @@ test('after five aces only a Challenge is offered, and play stops at the last Co
   await expect(anna.getByText('Waiting for Bo to challenge.', { exact: true })).toBeVisible()
   await expectEveryScreenGood(bo)
   await button(bo, 'Challenge').click()
-
-  for (const page of [anna, bo]) {
-    await expect(turnHeading(page)).toHaveText('Play has stopped')
-    await expect(page.getByText('Anna has no counters left, so play stops here.', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button')).toHaveCount(0)
-    await expect(page.getByText('Current turn')).toHaveCount(0)
-  }
-  await expectEveryScreenGood(anna, bo)
+  await expect(anna.getByText('Anna puts a counter in the pot.', { exact: true })).toBeVisible()
 })
 
 test('a refused action is explained and the player can try again', async ({ browser, baseURL }) => {
