@@ -13,6 +13,8 @@ const GAME_MESSAGES = {
   roll: ['type'],
   announce: ['type', 'hand', 'faces'],
   accept: ['type'],
+  'open-roll': ['type', 'die'],
+  'hidden-roll': ['type', 'dice'],
   challenge: ['type']
 }
 

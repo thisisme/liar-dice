@@ -30,6 +30,9 @@ async function startGame (browser, baseURL, throws, { counters = 3, names = ['An
 }
 
 const hiddenDice = page => page.getByRole('group', { name: 'Hidden dice' }).getByRole('img')
+const openDice = page => page.getByRole('group', { name: 'Open dice' }).getByRole('img')
+// The dice of a player who can Reroll, as checkboxes.
+const yourDice = page => page.getByRole('group', { name: 'Your dice' }).getByRole('checkbox')
 const revealedDice = page => page.getByRole('group', { name: 'Revealed dice' }).getByRole('img')
 const readOut = page => page.getByRole('status')
 const button = (page, name) => page.getByRole('button', { name, exact: true })
@@ -79,10 +82,12 @@ test('two players play a Round and the challenger starts the next one', async ({
   await expectEveryScreenGood(anna, bo)
 
   await button(bo, 'Accept').click()
-  await expectDice(hiddenDice(bo), faces)
+  await expectDice(yourDice(bo), ['Die 1: Ten', 'Die 2: Ten', 'Die 3: Jack', 'Die 4: King', 'Die 5: Ace'])
   await expect(hiddenDice(anna)).toHaveCount(0)
+  await expect(yourDice(anna)).toHaveCount(0)
   await expect(turnHeading(bo)).toBeFocused()
-  await expect(readOut(bo)).toHaveText('You accepted. The dice show Ten, Ten, Jack, King, Ace. Announce a higher hand.')
+  await expect(readOut(bo)).toHaveText('You accepted. The dice show Ten, Ten, Jack, King, Ace. ' +
+    'Reroll any of them, or announce a higher hand.')
   await expect(readOut(anna)).toHaveText('Bo accepted and is choosing a higher hand to announce.')
   await expectEveryScreenGood(anna, bo)
 
@@ -155,6 +160,133 @@ test('a Round can be played with the keyboard alone', async ({ browser, baseURL 
   await expect(button(bo, 'Roll the dice')).toBeFocused()
 })
 
+// Anna rolls PAIR_OF_TENS and Announces the lowest Hand, and Bo Accepts.
+async function letBoAccept ({ anna, bo }) {
+  await button(anna, 'Roll the dice').click()
+  await button(anna, 'Announce').click()
+  await button(bo, 'Accept').click()
+  await expect(yourDice(bo)).toHaveCount(5)
+}
+
+test('a player Rerolls openly and hidden, and an open die stays face up on the next Turn', async ({ browser, baseURL }) => {
+  const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS, [4], [6, 1], [5]])
+  await letBoAccept({ anna, bo })
+
+  await yourDice(bo).nth(2).check()
+  await expectEveryScreenGood(bo)
+  await button(bo, 'Open roll').click()
+  await expectDice(openDice(anna), ['Queen'])
+  await expect(anna.getByText('Bo made an open roll: Queen.', { exact: true })).toBeVisible()
+  await expect(readOut(anna)).toHaveText('Bo made an open roll: Queen. 1 of 5 dice thrown this turn.')
+  await expect(readOut(bo)).toHaveText('You made an open roll: Queen. 1 of 5 dice thrown this turn. ' +
+    'Your dice show Ten, Ten, Queen, King, Ace.')
+  await expectDice(yourDice(bo), ['Die 1: Ten', 'Die 2: Ten', 'Die 3: Queen Face up Thrown', 'Die 4: King', 'Die 5: Ace'])
+  await expect(yourDice(bo).nth(2)).toBeDisabled()
+  await expect(button(bo, 'Open roll')).toBeFocused()
+  await expectEveryScreenGood(anna, bo)
+
+  await yourDice(bo).nth(0).check()
+  await yourDice(bo).nth(1).check()
+  await button(bo, 'Hidden roll').click()
+  await expect(readOut(anna)).toHaveText('Bo made a hidden roll of 2 dice. 3 of 5 dice thrown this turn.')
+  await expect(anna.getByText('Bo made a hidden roll of 2 dice.', { exact: true })).toBeVisible()
+  await expect(anna.getByText('Bo made an open roll: Queen.', { exact: true })).toBeVisible()
+  await expectDice(openDice(anna), ['Queen'])
+  await expect(readOut(bo)).toHaveText('You made a hidden roll of 2 dice: Ace, Nine. 3 of 5 dice thrown this turn. ' +
+    'Your dice show Ace, Nine, Queen, King, Ace.')
+  await expect(bo.getByText('You made a hidden roll of 2 dice: Ace, Nine.', { exact: true })).toBeVisible()
+  await expectEveryScreenGood(anna, bo)
+
+  await bo.getByLabel('Hand', { exact: true }).selectOption('One pair')
+  await bo.getByLabel('Face', { exact: true }).selectOption('Ace')
+  await button(bo, 'Announce').click()
+  await expect(button(anna, 'Accept')).toBeVisible()
+  await expect(anna.getByText('Bo made a hidden roll of 2 dice.', { exact: true })).toBeVisible()
+  for (const page of [anna, bo]) await expectDice(openDice(page), ['Queen'])
+  await expectDice(hiddenDice(bo), ['Ace', 'Nine', 'King', 'Ace'])
+  await expectEveryScreenGood(anna, bo)
+
+  // Everything so far that could tell Anna about the Hidden roll.
+  const told = anna.received.flatMap(({ session }) => session?.game?.rerolls ?? []).filter(({ type }) => type === 'hidden')
+  expect(told).not.toHaveLength(0)
+  for (const reroll of told) expect(reroll).toEqual({ type: 'hidden', count: 2 })
+
+  await button(anna, 'Accept').click()
+  await expectDice(yourDice(anna), ['Die 1: Nine', 'Die 2: Queen Face up', 'Die 3: King', 'Die 4: Ace', 'Die 5: Ace'])
+  await expectDice(openDice(bo), ['Queen'])
+  await expect(bo.getByText(/made an? (open|hidden) roll/)).toHaveCount(0)
+
+  await yourDice(anna).nth(1).check()
+  await button(anna, 'Hidden roll').click()
+  await expect(openDice(bo)).toHaveCount(0)
+  await expect(readOut(bo)).toHaveText('Anna made a hidden roll of 1 die. 1 of 5 dice thrown this turn.')
+})
+
+test('dice can be Rerolled with the keyboard alone, until all are thrown', async ({ browser, baseURL }) => {
+  const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS, [4], [1, 1, 1, 1]])
+  await letBoAccept({ anna, bo })
+
+  await expect(turnHeading(bo)).toBeFocused()
+  await bo.keyboard.press('Tab')
+  await expect(yourDice(bo).nth(0)).toBeFocused()
+  await bo.keyboard.press('Space')
+  for (let press = 0; press < 5; press++) await bo.keyboard.press('Tab')
+  await expect(button(bo, 'Open roll')).toBeFocused()
+  await bo.keyboard.press('Enter')
+  await expect(yourDice(bo).nth(0)).toBeDisabled()
+  await expect(button(bo, 'Open roll')).toBeFocused()
+
+  for (let press = 0; press < 4; press++) {
+    await bo.keyboard.press('Shift+Tab')
+    await bo.keyboard.press('Space')
+  }
+  for (let press = 0; press < 5; press++) await bo.keyboard.press('Tab')
+  await expect(button(bo, 'Hidden roll')).toBeFocused()
+  await bo.keyboard.press('Enter')
+
+  await expect(yourDice(bo)).toHaveCount(0)
+  await expect(turnHeading(bo)).toBeFocused()
+  await expectDice(hiddenDice(bo), ['Nine', 'Nine', 'Nine', 'Nine'])
+  await expectDice(openDice(bo), ['Queen'])
+  await expect(button(bo, 'Hidden roll')).toHaveCount(0)
+  await bo.keyboard.press('Tab')
+  await expect(bo.getByLabel('Hand', { exact: true })).toBeFocused()
+  await expectEveryScreenGood(anna, bo)
+})
+
+test('a throw of the wrong number of dice is explained, and nothing is thrown', async ({ browser, baseURL }) => {
+  const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS])
+  await letBoAccept({ anna, bo })
+  const problem = bo.getByRole('group', { name: 'Your dice' }).getByRole('alert')
+
+  await button(bo, 'Hidden roll').click()
+  await expect(problem).toHaveText('Choose at least one die for a hidden roll.')
+  await button(bo, 'Open roll').click()
+  await expect(problem).toHaveText('Choose one die for an open roll.')
+  await expectEveryScreenGood(bo)
+
+  await yourDice(bo).nth(0).check()
+  await expect(problem).toBeEmpty()
+  await yourDice(bo).nth(1).check()
+  await button(bo, 'Open roll').click()
+  await expect(problem).toHaveText('Choose one die for an open roll.')
+  await expect(yourDice(bo).nth(0)).toBeChecked()
+  await expect(yourDice(bo).nth(1)).toBeChecked()
+  await expect(readOut(anna)).toHaveText('Bo accepted and is choosing a higher hand to announce.')
+})
+
+test('a Reroll that repeats the last result is read out again', async ({ browser, baseURL }) => {
+  const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS, [5], [5]])
+  await letBoAccept({ anna, bo })
+
+  for (const [die, thrown] of [[0, 1], [1, 2]]) {
+    await yourDice(bo).nth(die).check()
+    await button(bo, 'Open roll').click()
+    await expect(readOut(anna)).toHaveText(`Bo made an open roll: King. ${thrown} of 5 dice thrown this turn.`)
+  }
+  await expectDice(openDice(anna), ['King', 'King'])
+})
+
 test('changing one face keeps the other if it is still allowed, and Announces what the screen shows', async ({ browser, baseURL }) => {
   const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS])
   await button(anna, 'Roll the dice').click()
@@ -221,7 +353,7 @@ test('a refused action is explained and the player can try again', async ({ brow
 
 test('long names fit a screen 320 CSS pixels wide throughout a Round', async ({ browser, baseURL }) => {
   const names = ['W'.repeat(20), 'M'.repeat(20)]
-  const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS], { names, viewport: { width: 320, height: 640 } })
+  const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS, [3], [4]], { names, viewport: { width: 320, height: 640 } })
   await button(anna, 'Roll the dice').click()
   await anna.getByLabel('Hand', { exact: true }).selectOption('Full house')
   await expectFitsScreen(anna)
@@ -230,7 +362,16 @@ test('long names fit a screen 320 CSS pixels wide throughout a Round', async ({ 
   await expect(button(bo, 'Accept')).toBeVisible()
   await expectFitsScreen(anna)
   await expectFitsScreen(bo)
-  await button(bo, 'Challenge').click()
+  await button(bo, 'Accept').click()
+  for (const die of [0, 1]) {
+    await yourDice(bo).nth(die).check()
+    await button(bo, die === 0 ? 'Open roll' : 'Hidden roll').click()
+    await expect(yourDice(bo).nth(die)).toBeDisabled()
+    await expectFitsScreen(anna)
+    await expectFitsScreen(bo)
+  }
+  await button(bo, 'Announce').click()
+  await button(anna, 'Challenge').click()
   await expect(revealedDice(anna)).toHaveCount(5)
   await expectFitsScreen(anna)
   await expectFitsScreen(bo)

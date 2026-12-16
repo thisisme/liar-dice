@@ -53,6 +53,8 @@ const announce = (hand, ...faces) => ({ type: 'announce', hand, faces })
 const roll = { type: 'roll' }
 const accept = { type: 'accept' }
 const challenge = { type: 'challenge' }
+const openRoll = die => ({ type: 'open-roll', die })
+const hiddenRoll = (...dice) => ({ type: 'hidden-roll', dice })
 
 test('the starter throws all five dice hidden, and only the starter receives them', async () => {
   const { views: [before], act } = await startGame([[1, 2, 2, 4, 6]])
@@ -300,7 +302,7 @@ test('a device without a Game in progress cannot play', async () => {
   await waiting.create('Dilan')
 
   for (const device of [stranger, waiting]) {
-    for (const message of [roll, announce('One pair', 2), accept, challenge]) {
+    for (const message of [roll, announce('One pair', 2), accept, challenge, openRoll(0), hiddenRoll(0)]) {
       device.send(message)
       expect(await device.next()).toMatchObject({ type: 'error', reason: 'no-game' })
     }
@@ -315,7 +317,9 @@ test('no message can choose the dice or act for another player', async () => {
     { ...roll, player: 0 },
     { ...announce('One pair', 2), player: 1 },
     { ...accept, player: 1 },
-    { ...challenge, loser: 1 }
+    { ...challenge, loser: 1 },
+    { ...openRoll(0), face: 6 },
+    { ...hiddenRoll(0), faces: [6] }
   ]) {
     expect(await refused(0, message)).toBe('bad-request')
   }
@@ -344,4 +348,213 @@ test('a message whose type is not text is refused and the Game goes on', async (
 
   const [anna] = await act(0, roll)
   expect(anna.game.phase).toBe('announce')
+})
+
+// A Game in which Bo (player 1) has Accepted Anna's dice, showing 1, 2, 2, 4, 6.
+// Single dice for the Rerolls that follow come from `rerolls`.
+async function startReroll (...rerolls) {
+  const game = await startGame([[1, 2, 2, 4, 6], rerolls])
+  await game.act(0, roll)
+  await game.act(0, announce('One pair', 1))
+  await game.act(1, accept)
+  return game
+}
+
+test('an Open roll throws one die again and shows the result to everyone', async () => {
+  const { act } = await startReroll(5)
+
+  const [anna, bo, cleo] = await act(1, openRoll(0))
+
+  expect(bo.game).toMatchObject({ turn: 1, phase: 'announce', dice: [5, 2, 2, 4, 6], openDice: [5] })
+  for (const view of [anna, cleo]) {
+    expect(view.game).toEqual({
+      turn: 1,
+      phase: 'announce',
+      rollOff: view.game.rollOff,
+      announcement: { player: 0, hand: 'One pair', faces: [1] },
+      openDice: [5],
+      rerolls: [{ type: 'open', count: 1, faces: [5] }]
+    })
+  }
+})
+
+test('a Hidden roll throws the chosen dice at once, and the others learn only how many', async () => {
+  const { act } = await startReroll(6, 3)
+
+  const [anna, bo, cleo] = await act(1, hiddenRoll(1, 3))
+
+  expect(bo.game).toMatchObject({
+    phase: 'announce',
+    dice: [1, 6, 2, 3, 6],
+    thrown: [1, 3],
+    rerolls: [{ type: 'hidden', count: 2, faces: [6, 3] }]
+  })
+  for (const view of [anna, cleo]) {
+    expect(view.game).toEqual({
+      turn: 1,
+      phase: 'announce',
+      rollOff: view.game.rollOff,
+      announcement: { player: 0, hand: 'One pair', faces: [1] },
+      rerolls: [{ type: 'hidden', count: 2 }]
+    })
+  }
+})
+
+test('Open and Hidden rolls can be mixed in any order, each die at most once per Turn', async () => {
+  const { act, refused } = await startReroll(5, 3, 3, 1, 4)
+  await act(1, openRoll(4))
+  await act(1, hiddenRoll(0, 1))
+
+  for (const again of [openRoll(4), openRoll(0), hiddenRoll(1), hiddenRoll(4), hiddenRoll(2, 0)]) {
+    expect(await refused(1, again)).toBe('already-thrown')
+  }
+
+  await act(1, openRoll(2))
+  const [anna, bo] = await act(1, hiddenRoll(3))
+  expect(bo.game).toMatchObject({ dice: [3, 3, 1, 4, 5], faceUp: [2, 4], thrown: [0, 1, 2, 3, 4] })
+  expect(anna.game).toMatchObject({
+    openDice: [1, 5],
+    rerolls: [
+      { type: 'open', count: 1, faces: [5] },
+      { type: 'hidden', count: 2 },
+      { type: 'open', count: 1, faces: [1] },
+      { type: 'hidden', count: 1 }
+    ]
+  })
+  const [after] = await act(1, announce('One pair', 3))
+  expect(after.game).toMatchObject({ turn: 2, phase: 'respond', rerolls: anna.game.rerolls })
+})
+
+test('an Open roll die stays face up on later Turns until a Hidden roll includes it', async () => {
+  // Cleo keeps the open King, Anna opens it again as a Jack, and Bo hides it.
+  const { act } = await startReroll(5, 3, 4)
+  await act(1, openRoll(0))
+  await act(1, announce('One pair', 2))
+
+  const [, , cleoAccepts] = await act(2, accept)
+  expect(cleoAccepts.game).toMatchObject({ dice: [2, 2, 4, 5, 6], faceUp: [3], openDice: [5] })
+  expect(cleoAccepts.game).not.toHaveProperty('rerolls')
+  expect(cleoAccepts.game).not.toHaveProperty('thrown')
+
+  await act(2, announce('One pair', 3))
+  await act(0, accept)
+  const [, boWatches] = await act(0, openRoll(3))
+  expect(boWatches.game.openDice).toEqual([3])
+
+  await act(0, announce('One pair', 4))
+  const [, boAccepts] = await act(1, accept)
+  expect(boAccepts.game).toMatchObject({ dice: [2, 2, 3, 4, 6], faceUp: [2], openDice: [3] })
+  const [anna, bo, cleo] = await act(1, hiddenRoll(2))
+  expect(bo.game.dice).toEqual([2, 2, 4, 4, 6])
+  expect(bo.game).not.toHaveProperty('faceUp')
+  for (const view of [anna, bo, cleo]) expect(view.game).not.toHaveProperty('openDice')
+})
+
+test('the open dice and the Rerolls go when the Round ends', async () => {
+  const { act } = await startReroll(1, 5)
+  await act(1, openRoll(4))
+  await act(1, hiddenRoll(1))
+  await act(1, announce('One pair', 2))
+
+  const views = await act(2, challenge)
+
+  for (const view of views) {
+    expect(view.game).toEqual({
+      turn: 2,
+      phase: 'roll',
+      rollOff: view.game.rollOff,
+      result: {
+        announcement: { player: 1, hand: 'One pair', faces: [2] },
+        dice: [1, 1, 2, 4, 5],
+        hand: 'One pair',
+        faces: [1],
+        challenger: 2,
+        loser: 1
+      }
+    })
+  }
+})
+
+test('a player who held the dice before cannot tell which ones were thrown', async () => {
+  const { act } = await startReroll(6, 3)
+  const [anna] = await act(1, openRoll(0))
+  expect(anna.game).not.toHaveProperty('faceUp')
+  expect(anna.game).not.toHaveProperty('thrown')
+  await act(1, hiddenRoll(4))
+  await act(1, announce('One pair', 2))
+
+  const [, , cleo] = await act(2, accept)
+
+  // Sorted by face, not in the places Anna and Bo saw them.
+  expect(cleo.game).toMatchObject({ dice: [2, 2, 3, 4, 6], faceUp: [4] })
+})
+
+test('which of two equal dice is face up does not tell the next player which one was thrown hidden', async () => {
+  // Bo ends with two Nines, one open and one thrown hidden, from different dice.
+  const viewAfter = async (opened, hidden) => {
+    const { act } = await startGame([[1, 2, 3, 4, 5], [1, 1]], { names: ['Anna', 'Bo'] })
+    await act(0, roll)
+    await act(0, announce('One pair', 1))
+    await act(1, accept)
+    await act(1, openRoll(opened))
+    await act(1, hiddenRoll(hidden))
+    await act(1, announce('One pair', 2))
+    const [anna] = await act(0, accept)
+    await server.stop()
+    return anna.game
+  }
+
+  const view = await viewAfter(0, 1)
+
+  expect(view).toMatchObject({ dice: [1, 1, 3, 4, 5], openDice: [1] })
+  expect(await viewAfter(1, 0)).toEqual(view)
+})
+
+test('Rerolling nothing is allowed', async () => {
+  const { act } = await startReroll()
+
+  const [anna] = await act(1, announce('One pair', 2))
+
+  expect(anna.game).toMatchObject({ turn: 2, phase: 'respond' })
+  expect(anna.game).not.toHaveProperty('rerolls')
+})
+
+test('only the player who Accepted can Reroll, and only until they Announce', async () => {
+  const { act, refused } = await startGame([[1, 2, 2, 4, 6]])
+  const rerollRefused = async (player, reason) => {
+    for (const message of [openRoll(0), hiddenRoll(0, 1)]) expect(await refused(player, message)).toBe(reason)
+  }
+
+  await rerollRefused(0, 'wrong-moment')
+  await act(0, roll)
+  await rerollRefused(0, 'wrong-moment')
+  await rerollRefused(1, 'not-your-turn')
+  await act(0, announce('One pair', 2))
+  await rerollRefused(1, 'wrong-moment')
+  await act(1, accept)
+  await rerollRefused(0, 'not-your-turn')
+  await act(1, announce('One pair', 3))
+  await rerollRefused(1, 'not-your-turn')
+  await rerollRefused(2, 'wrong-moment')
+})
+
+test.each([
+  ['an Open roll of no die', { type: 'open-roll' }],
+  ['an Open roll of a die that does not exist', openRoll(5)],
+  ['an Open roll of a negative place', openRoll(-1)],
+  ['an Open roll of a die named as text', openRoll('0')],
+  ['an Open roll of several dice', openRoll([0, 1])],
+  ['a Hidden roll of no dice', hiddenRoll()],
+  ['a Hidden roll without dice', { type: 'hidden-roll' }],
+  ['a Hidden roll of the same die twice', hiddenRoll(0, 0)],
+  ['a Hidden roll with a die that does not exist', hiddenRoll(0, 5)],
+  ['a Hidden roll with a die named as text', hiddenRoll('0')],
+  ['a Hidden roll of something other than a list', { type: 'hidden-roll', dice: '01' }]
+])('%s is refused and throws nothing', async (_case, message) => {
+  const { act, refused } = await startReroll(5)
+
+  expect(await refused(1, message)).toBe('invalid-dice')
+
+  const [, bo] = await act(1, openRoll(0))
+  expect(bo.game.dice).toEqual([5, 2, 2, 4, 6])
 })

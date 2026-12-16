@@ -4,6 +4,18 @@ import { rollOffForFirstTurn } from './roll-off.mjs'
 
 const WRONG_MOMENT = { reason: 'wrong-moment', message: 'You cannot do that at this point in the round.' }
 
+// Where each of the five dice lies, as its holder sees them.
+const PLACES = [0, 1, 2, 3, 4]
+
+const facesOf = dice => dice.map(({ face }) => face)
+const placesOf = (dice, state) => dice.flatMap((die, place) => die[state] ? [place] : [])
+
+// Takes anything, as a device can send anything.
+function areDistinctPlaces (places) {
+  return Array.isArray(places) && places.length > 0 &&
+    places.every((place, index) => PLACES.includes(place) && places.indexOf(place) === index)
+}
+
 // One Game, from the opening roll-off. Players are numbers in play order.
 export function createGame ({ playerCount, counters: startingCounters, rollDie }) {
   const counters = Array(playerCount).fill(startingCounters)
@@ -13,22 +25,47 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
   // What the Turn waits for: 'roll' (the starter's throw), 'announce', or 'respond'
   // (Accept or Challenge). 'stopped' when nobody can play on.
   let phase = 'roll'
+  // The five dice in play: { face, open, thrown }. `open` dice lie face up for everyone,
+  // `thrown` ones were Rerolled this Turn.
   let dice = null
   // The only player who may see the dice.
   let holder = null
   // The latest Announcement of this Round: { player, hand, faces }.
   let announcement = null
+  // The Rerolls of the player who Accepted last, in order: { type, count, faces }.
+  let rerolls = []
   // How the last Challenge went, until the next starter rolls.
   let result = null
+
+  // Throws the dice in these places again, or returns why that is refused.
+  function reroll (type, places) {
+    // The starter's throw has no Reroll: only dice that were Accepted do.
+    if (phase !== 'announce' || !announcement) return WRONG_MOMENT
+    if (!areDistinctPlaces(places)) return { reason: 'invalid-dice', message: 'Choose which dice to throw.' }
+    const chosen = places.map(place => dice[place])
+    if (chosen.some(({ thrown }) => thrown)) {
+      return { reason: 'already-thrown', message: 'You can throw each die only once per turn.' }
+    }
+    for (const die of chosen) Object.assign(die, { face: rollDie(), open: type === 'open', thrown: true })
+    rerolls.push({ type, count: chosen.length, faces: facesOf(chosen) })
+  }
 
   // Each action changes the Game, or returns why it is refused.
   const actions = {
     roll (player) {
       if (phase !== 'roll') return WRONG_MOMENT
-      dice = rollFive(rollDie)
+      dice = rollFive(rollDie).map(face => ({ face, open: false, thrown: false }))
       holder = player
       result = null
       phase = 'announce'
+    },
+
+    'open-roll' (player, { die }) {
+      return reroll('open', [die])
+    },
+
+    'hidden-roll' (player, { dice: places }) {
+      return reroll('hidden', places)
     },
 
     announce (player, { hand, faces }) {
@@ -49,17 +86,24 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
         return { reason: 'challenge-required', message: 'Nothing ranks higher than this announcement, so you can only challenge it.' }
       }
       holder = player
+      // Places depend only on what the new holder sees, so that a player who held the
+      // dice before cannot tell which ones were thrown since.
+      dice = dice.map(({ face, open }) => ({ face, open, thrown: false }))
+        .sort((a, b) => a.face - b.face || a.open - b.open)
+      rerolls = []
       phase = 'announce'
     },
 
     challenge (player) {
       if (phase !== 'respond') return WRONG_MOMENT
-      const shown = handOf(dice)
+      const revealed = facesOf(dice).sort((a, b) => a - b)
+      const shown = handOf(revealed)
       const loser = compareHands(shown, announcement) < 0 ? announcement.player : player
       counters[loser]--
-      result = { announcement, dice, ...shown, challenger: player, loser }
+      result = { announcement, dice: revealed, ...shown, challenger: player, loser }
       announcement = null
       dice = null
+      rerolls = []
       holder = null
       // Playing on without a player who is out is not built yet.
       const stopped = counters[loser] === 0
@@ -78,14 +122,25 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
       return counters[player]
     },
 
-    // What this player may know. Hidden dice are left out for everyone but their holder.
+    // What this player may know. Hidden dice, and the places of the open ones, are left
+    // out for everyone but the holder.
     viewFor (player) {
+      const holds = dice !== null && player === holder
+      const openDice = dice ? facesOf(dice.filter(({ open }) => open)).sort((a, b) => a - b) : []
+      const faceUp = holds ? placesOf(dice, 'open') : []
+      const thrown = holds ? placesOf(dice, 'thrown') : []
       return {
         turn,
         phase,
         rollOff,
         ...(announcement && { announcement }),
-        ...(dice && player === holder && { dice }),
+        ...(holds && { dice: facesOf(dice) }),
+        ...(faceUp.length && { faceUp }),
+        ...(thrown.length && { thrown }),
+        ...(openDice.length && { openDice }),
+        ...(rerolls.length && {
+          rerolls: rerolls.map(({ type, count, faces }) => ({ type, count, ...((holds || type === 'open') && { faces }) }))
+        }),
         ...(result && { result })
       }
     }
