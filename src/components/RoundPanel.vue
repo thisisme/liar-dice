@@ -141,11 +141,7 @@ export default {
     // the server.
     rerollTexts () {
       const { rerolls = [] } = this.game
-      return rerolls.map(({ type, count, faces }) => {
-        const who = this.roller === this.you ? 'You' : this.nameOf(this.roller)
-        const roll = type === 'open' ? 'an open roll' : `a hidden roll of ${count} ${count === 1 ? 'die' : 'dice'}`
-        return `${who} made ${roll}${faces ? `: ${describeDice(faces)}` : ''}.`
-      })
+      return rerolls.map(this.rerollText)
     },
     mustChallenge () {
       return higherAnnouncements(this.game.announcement).length === 0
@@ -207,12 +203,18 @@ export default {
       const choice = this.mustChallenge ? 'Nothing ranks higher, so you can only challenge.' : 'Accept or challenge.'
       return `${this.announcementText} ${next}${this.yourTurn ? ` ${choice}` : ''}`
     },
-    // What others did earlier in the Round that the screen still shows, one line for each.
-    // A player who was away may have missed it.
-    earlierTexts () {
+    // What happened earlier in the Round that the screen still shows. A player who was away
+    // may have missed it, and one who reloads has it read out again. `event` is the text
+    // without hidden dice: those go and come back with the connection, which is not news.
+    earlier () {
+      const { rerolls = [] } = this.game
+      const announced = this.game.announcement ? this.announcementText : ''
       return [
-        this.game.announcement ? this.announcementText : '',
-        ...(this.roller === this.you ? [] : this.rerollTexts)
+        { text: announced, event: announced },
+        ...rerolls.map(reroll => ({
+          text: this.rerollText(reroll),
+          event: this.rerollText(reroll.type === 'open' ? reroll : { ...reroll, faces: undefined })
+        }))
       ]
     },
     // All that is read out when it changes. Any of it can change at once, for a player who
@@ -220,7 +222,7 @@ export default {
     readable () {
       return {
         status: this.statusText,
-        earlier: this.earlierTexts,
+        earlier: this.earlier,
         waiting: this.waiting,
         players: this.players,
         counters: this.players.map(({ counters }) => counters)
@@ -234,8 +236,9 @@ export default {
   watch: {
     readable (_, before) {
       const news = this.newsSince(before)
-      // Also when the news is an empty text, as hidden dice must not stay here.
-      if (news.length) this.status = news.join(' ')
+      // Also when the news is an empty text, or there is none as the connection was lost:
+      // hidden dice must not stay here.
+      if (news.length || this.$store.state.session.offline) this.status = news.join(' ')
     },
     // The controls this player used are gone, so go on from the top of the Round. After
     // a Reroll they are still there while any die is left to throw.
@@ -273,6 +276,11 @@ export default {
     nameOf (player) {
       return this.players[player].name
     },
+    rerollText ({ type, count, faces }) {
+      const who = this.roller === this.you ? 'You' : this.nameOf(this.roller)
+      const roll = type === 'open' ? 'an open roll' : `a hidden roll of ${count} ${count === 1 ? 'die' : 'dice'}`
+      return `${who} made ${roll}${faces ? `: ${describeDice(faces)}` : ''}.`
+    },
     countersText (player) {
       const { counters } = this.players[player]
       if (counters === 0) return `${this.nameOf(player)} has no counters left and is out of the game.`
@@ -290,10 +298,10 @@ export default {
           return lost > (player === loser ? 1 : 0) && !status.includes(text) ? [text] : []
         }),
         // `status` can repeat the last of these that has its text: two Rerolls can have the same.
-        ...earlier.filter((text, index) => {
-          const said = status.includes(text) && earlier.lastIndexOf(text) === index
-          return text !== before.earlier[index] && !said
-        })
+        ...earlier.filter(({ text, event }, index) => {
+          const said = status.includes(text) && earlier.findLastIndex(other => other.text === text) === index
+          return event !== before.earlier[index]?.event && !said
+        }).map(({ text }) => text)
       ]
       const played = missed.length > 0 || status !== before.status
       const waits = waiting.length > 0 && (played || waiting[0] !== before.waiting[0])

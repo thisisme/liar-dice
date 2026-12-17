@@ -57,6 +57,7 @@ Accepted limitations:
 - Two tabs of one browser that open the same Session, or join it in one of them, within the same millisecond can get equal or reversed numbers (`nextOpening` in `src/seats.js`). The older tab can then take or keep the seat. Reloading the other tab moves the seat there.
 - A page whose connection died without the browser noticing can show old hidden dice until it finds out: within about 25 seconds while it is open, as it checks the connection every 15 seconds, or within about 8 seconds of the player returning to it. The player has seen those dice before, but the next player may have Accepted them since.
 - Two tabs of one browser that join the same Session under different names at the same time can get a seat each, if neither knows of the other's Join yet. The browser then keeps only one of them. Otherwise a browser has one seat in a Session: joining again gives that seat back, with the name it was first joined with.
+- A browser that blocks site storage cannot keep the key of a seat. Its player can join and play, but closing or reloading the page loses the seat, and a Game then waits for them on their Turn.
 
 ## Conventions
 

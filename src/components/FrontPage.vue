@@ -4,9 +4,10 @@
     <!-- Always present, so a refusal is read out even when focus cannot move to it -->
     <p class="visually-hidden" role="alert">{{ announcement }}</p>
 
-    <p v-if="opening">Opening session {{ linkCode }}…</p>
+    <!-- Always present, so that each change is read out. Only shown while the link opens -->
+    <p :class="{ 'visually-hidden': !opening }" role="status">{{ status }}</p>
 
-    <section v-else-if="linkCode" aria-labelledby="join-link-heading">
+    <section v-if="linkCode && !opening" aria-labelledby="join-link-heading">
       <h2 id="join-link-heading">Join session {{ linkCode }}</h2>
       <form novalidate @submit.prevent="join('join-link', linkCode, names.link)">
         <TextField
@@ -24,7 +25,7 @@
       <p><a href="/">Start a new session instead</a></p>
     </section>
 
-    <template v-else>
+    <template v-else-if="!opening">
       <section aria-labelledby="create-heading">
         <h2 id="create-heading">Start a new session</h2>
         <form novalidate @submit.prevent="create">
@@ -83,6 +84,7 @@ export default {
   data () {
     return {
       announcement: '',
+      status: '',
       code: '',
       names: { create: '', join: '', link: '' }
     }
@@ -99,6 +101,10 @@ export default {
     }
   },
   watch: {
+    // The form takes the place of the text. With a refusal, that is read out instead.
+    opening () {
+      this.status = this.linkCode && !this.error ? `Join session ${this.linkCode}. Type your name.` : ''
+    },
     // Read out every refusal, the same one again too, and move to the field it is about.
     // This page can also open with one, when the player has just lost their seat.
     error: {
@@ -112,6 +118,7 @@ export default {
         if (error.form === 'join-link' && error.field === 'code') {
           this.code = this.linkCode
           this.names.join = this.names.link
+          this.status = ''
           this.$store.commit('session/linkDropped')
           return
         }
@@ -121,6 +128,10 @@ export default {
         })
       }
     }
+  },
+  mounted () {
+    // Filled in after the first render, as only changes are read out.
+    this.$nextTick(() => { if (this.opening) this.status = `Opening session ${this.linkCode}…` })
   },
   methods: {
     fieldError (form, field) {

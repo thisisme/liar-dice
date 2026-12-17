@@ -395,7 +395,7 @@ test('the front page says when the player can try again', async ({ browser }) =>
 
   connection.restore()
 
-  await expect(anna.getByRole('status')).toHaveText('You are connected again.')
+  await expect(anna.getByRole('status').first()).toHaveText('You are connected again.')
   await expect(anna.getByText(LOST)).toHaveCount(0)
   await expect(problem).toHaveCount(0)
   await expectEveryScreenGood(anna)
@@ -862,6 +862,33 @@ test('the marks for disconnected players fit long names on a screen 320 CSS pixe
   await expectEveryScreenGood(bo)
 })
 
+test('opening a link and the Join form that follows are read out', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const code = new URL(link).searchParams.get('code')
+  const bo = await openPhone(browser, 'about:blank')
+  const held = []
+  let holding = true
+  await bo.routeWebSocket('**/ws', route => {
+    const server = route.connectToServer()
+    route.onMessage(message => holding ? held.push(() => server.send(message)) : server.send(message))
+  })
+
+  await bo.goto(link)
+  await expect(readOut(bo)).toHaveText(`Opening session ${code}…`)
+  await expect(bo.getByText(`Opening session ${code}…`, { exact: true })).toBeVisible()
+  await expectEveryScreenGood(bo)
+  // A screen reader follows the region that was there, so the same one has to change.
+  const region = await readOut(bo).elementHandle()
+  holding = false
+  held.forEach(send => send())
+
+  await expect(bo.getByRole('heading', { name: `Join session ${code}` })).toBeVisible()
+  await expect(readOut(bo)).toHaveText(`Join session ${code}. Type your name.`)
+  expect(await region.evaluate(element => element.isConnected)).toBe(true)
+  await expectEveryScreenGood(bo)
+})
+
 test('a page waits longer each time the server does not answer, and at once when the player returns to it', async ({ browser }) => {
   const anna = await openPhone(browser, 'about:blank')
   await anna.clock.install()
@@ -1186,6 +1213,46 @@ test('a player who was away when the Game started hears of the Announcement and 
   await expectEveryScreenGood(cleo)
   await cleo.reload()
   await expect(readOut(cleo)).toHaveText(everything)
+})
+
+test('a player who reloads after Rerolls hears all of them, and only they hear the hidden dice', async ({ browser, baseURL }) => {
+  const { anna, bo } = await startGame(browser, baseURL, [FIVE_ACES, [1, 1], [5]])
+  await button(anna, 'Roll the dice').click()
+  await button(anna, 'Announce').click()
+  await button(bo, 'Accept').click()
+  await yourDice(bo).nth(0).check()
+  await yourDice(bo).nth(1).check()
+  await button(bo, 'Hidden roll').click()
+  await expect(yourDice(bo).nth(0)).toBeDisabled()
+  await yourDice(bo).nth(2).check()
+  await button(bo, 'Open roll').click()
+  // While playing, only the new Reroll is read out.
+  const last = 'You made an open roll: King. 3 of 5 dice thrown this turn. Your dice show Nine, Nine, King, Ace, Ace.'
+  await expect(readOut(bo)).toHaveText(last)
+
+  const connection = await controlConnection(bo)
+  await bo.reload()
+
+  await expect(readOut(bo)).toHaveText(`Anna announced Highest single number, Nine. You made a hidden roll of 2 dice: Nine, Nine. ${last}`)
+  await expectEveryScreenGood(bo)
+
+  // Nothing new happened while the connection was lost, so earlier Rerolls are not repeated.
+  await connection.cut()
+  await expect(readOut(bo)).toBeEmpty()
+  connection.restore()
+  await expect(readOut(bo)).toHaveText(last)
+
+  // Also while the next player has yet to answer, and the hidden dice go with the connection.
+  await button(bo, 'Announce').click()
+  await expect(readOut(bo)).toHaveText(/^You announced [^.]*\. Anna's turn\.$/)
+  await bo.reload()
+  await expect(readOut(bo)).toHaveText(/^You made a hidden roll of 2 dice: Nine, Nine\. You made an open roll: King\. You announced [^.]*\. Anna's turn\.$/)
+  await connection.cut()
+  await expect(bo.getByText(LOST)).toBeVisible()
+  await expect(readOut(bo)).toBeEmpty()
+
+  await anna.reload()
+  await expect(readOut(anna)).toHaveText(/^Bo made a hidden roll of 2 dice\. Bo made an open roll: King\. Bo announced /)
 })
 
 test('a player who was away when the Game started hears who lost a Counter, who left and who is Host', async ({ browser, baseURL }) => {
