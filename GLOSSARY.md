@@ -13,7 +13,7 @@ The group of players gathered under one game link, and the **Games** they play t
 _Avoid_: Room, lobby
 
 **Host**:
-The player who created the **Session** and starts each **Game**.
+The player who starts each **Game**: the one who created the **Session**, until they disconnect and the role passes to the next connected player.
 _Avoid_: Admin, owner
 
 **Round**:

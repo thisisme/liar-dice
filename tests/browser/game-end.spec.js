@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test'
-import { expectFitsScreen } from './phones.js'
+import { expect } from '@playwright/test'
+import { expectFitsScreen, test } from './phones.js'
 import {
   button, counters, expectDice, expectEveryScreenGood, FIVE_ACES, FIVE_NINES, hiddenDice, join, PAIR_OF_TENS, readOut,
   revealedDice, startGame, stopServer, turnHeading
@@ -116,11 +116,17 @@ test('a player who left before "Play again" is gone from the waiting list and ca
   await playRound(anna, bo)
   await expect(turnHeading(bo)).toHaveText('Bo wins the game')
 
-  await bo.reload()
-  await expect(button(bo, 'Join session')).toBeVisible()
+  await bo.goto('about:blank')
+  await expect(counters(anna).nth(1)).toContainText('Disconnected')
   await button(anna, 'Play again').click()
   await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
 
+  await bo.goto(link)
+  const explanation = 'You no longer have a place in this session. Type a name to join again.'
+  await expect(bo.getByLabel('Your name')).toHaveAccessibleDescription(explanation)
+  await expect(bo.getByLabel('Your name')).toBeFocused()
+  await expect(bo.getByRole('alert')).toHaveText(explanation)
+  await expectEveryScreenGood(bo)
   await join(bo, link, 'Bo')
   await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
   for (const page of [anna, bo]) await expectScoreboard(page, [['Anna', 0], ['Bo', 0]])

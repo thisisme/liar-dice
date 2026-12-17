@@ -1,4 +1,5 @@
 import { openConnection } from '../connection.js'
+import { addKey, dropKey, newKey, nextOpening, savedKeys, saveKeys } from '../seats.js'
 
 // Which field a refusal from the server is about.
 const FIELD_FOR_REASON = {
@@ -9,86 +10,227 @@ const FIELD_FOR_REASON = {
   'invalid-counters': 'counters'
 }
 
+// Why nothing can be sent, when a player tries to.
+const OFFLINE_MESSAGE = 'You are not connected to the game. Try again in a moment.'
+
+// A Session link carries its code: /?code=ABCDE. Anything else in the link is
+// ignored, so the front page is shown instead.
+function codeFromLink () {
+  const code = new URLSearchParams(location.search).get('code')?.trim().toUpperCase()
+  return /^[A-Z]{5}$/.test(code) ? code : null
+}
+
+// Whether a form can be sent now. Explains it next to the form if there is no connection.
+function canSend ({ commit, state }, form) {
+  if (state.pending) return false
+  if (!state.offline) return true
+  commit('refused', { form, field: null, message: OFFLINE_MESSAGE })
+  return false
+}
+
+// A Game as it is shown without the hidden dice, as to everyone but the player who has them.
+function withoutHiddenDice ({ dice, faceUp, thrown, ...game }) {
+  if (!game.rerolls) return game
+  return { ...game, rerolls: game.rerolls.map(({ faces, ...reroll }) => reroll.type === 'open' ? { ...reroll, faces } : reroll) }
+}
+
 // Kept outside the state: Vue must not make the socket reactive.
 let connection = null
+// The number of the form or action that was last sent.
+let sentId = null
+// The number of this page among those this browser opened. A new one for each Join: the
+// player then wants to play here, also if they opened another page since.
+let opening = nextOpening()
+// The key this page proposes for a seat. Always the same, so that sending a Join again
+// cannot give this player a second seat.
+const proposedKey = newKey()
+
+function sendForm ({ commit }, form, message, joining = null) {
+  commit('sent', { form, joining })
+  sentId = connection.send(message)
+}
+
+function sendJoin (store, form, code, name) {
+  // Saved before the answer comes, in case it never does. With the keys that were saved
+  // before, the server gives a browser that has a seat in the Session that one.
+  const keys = addKey(code, proposedKey)
+  sendForm(store, form, { type: 'join', code, name, key: proposedKey, keys, opening }, { code, name, keys })
+}
 
 export default {
   namespaced: true,
   state: () => ({
+    // The code in the link this page was opened with, while it leads to a Session.
+    linkCode: codeFromLink(),
+    // The code for the link in the address bar, so that reloading opens the Session again,
+    // whichever screen is showing.
+    addressCode: codeFromLink(),
+    // True until the server has said what the link leads to.
+    opening: codeFromLink() !== null,
     // The Session as the server last sent it, or null before joining.
     session: null,
+    // Its players as the server sent them the time before, or null.
+    playersBefore: null,
     // This device's place in play order.
     you: null,
+    // What gets this device its seat back, the latest first. Read once: a key that another
+    // tab saves later is for a seat of that tab.
+    keys: savedKeys(codeFromLink()),
     // The form that was last sent, so a refusal is shown next to it.
     form: null,
     // True while the server has not answered the last form. Only one form is
     // sent at a time, so each answer belongs to `form`.
     pending: false,
+    // The Join this player last sent: its code and name, and the keys that can give them a
+    // seat there. null if the last form was another.
+    joining: null,
+    // That Join, while the connection was lost before the server answered. The player may
+    // have a seat there.
+    lostJoin: null,
     // A refusal: { form, field, message }. field is null when it is about the whole form.
     error: null,
-    connectionLost: false
+    // Why there is no connection: 'lost' while connecting again, 'replaced' once another
+    // tab or window has the seat. Otherwise null.
+    offline: null
   }),
   mutations: {
-    sent (state, form) {
+    sent (state, { form, joining }) {
       state.form = form
+      state.joining = joining
+      // Before the answer comes: the player may have a seat by then, and reload.
+      if (joining) state.addressCode = joining.code
       state.pending = true
       state.error = null
     },
-    session (state, { session, you }) {
+    session (state, { session, you, key, answered }) {
+      state.opening = false
+      state.playersBefore = state.session?.players ?? null
       state.session = session
+      state.addressCode = session.code
       state.you = you
-      // Another player can join while the Host's start request is in flight.
-      if (state.pending && state.form === 'start' && !session.game) return
+      state.keys = [key]
+      // Others can change the Session while this player's form or action is in flight.
+      if (state.pending && !answered) return
       state.pending = false
       state.error = null
     },
     refused (state, { form, field, message }) {
+      // The server refused a code typed on the front page, so that page stays.
+      if (state.pending && state.joining && form === 'join') state.addressCode = null
       state.pending = false
       state.error = { form, field, message }
     },
-    connectionLost (state) {
-      state.connectionLost = true
+    // The link leads to a Session in which this device has no seat, or to none at all.
+    // `error` says so to a player who could expect otherwise.
+    seatless (state, { code, error }) {
+      state.opening = false
+      state.linkCode = code
+      state.session = null
+      state.you = null
+      state.keys = []
+      if (error) state.error = { form: 'join-link', ...error }
+    },
+    // The front page takes over from the form for the link.
+    linkDropped (state) {
+      state.linkCode = null
+      state.error = { ...state.error, form: 'join' }
+    },
+    connected (state) {
+      state.offline = null
+      state.lostJoin = null
+      if (state.error?.message === OFFLINE_MESSAGE) state.error = null
+    },
+    disconnected (state) {
+      state.offline = 'lost'
+      // The dice can become another player's without this page hearing of it: the next
+      // player Accepts, perhaps after this player went on in another tab. So they are
+      // shown again only when the server sends them again.
+      const { session } = state
+      if (session?.game) state.session = { ...session, game: withoutHiddenDice(session.game) }
+      // The answer to a form that was sent will not come any more.
+      if (!state.pending) return
+      state.pending = false
+      state.lostJoin = state.joining
+      state.error = { form: state.form, field: null, message: OFFLINE_MESSAGE }
+    },
+    // Another tab has the seat, so nothing of it stays here, least of all hidden dice.
+    replaced (state) {
+      state.offline = 'replaced'
+      state.session = null
+      state.you = null
     }
   },
   actions: {
-    connect ({ commit, state }) {
+    connect (store) {
+      const { commit, state } = store
+      const code = () => state.session?.code ?? state.lostJoin?.code ?? state.linkCode
       connection = openConnection({
+        // Finds out what the link leads to, and gets this browser's seat back if it has one,
+        // or whether a Join that got no answer gave it one.
+        greeting () {
+          return code() && { type: 'open', code: code(), keys: state.lostJoin?.keys ?? state.keys, opening }
+        },
         onMessage (message) {
+          // Only now, as the first message answers the greeting: until then, what the
+          // screen shows may be out of date.
+          const { lostJoin } = state
+          if (state.offline) commit('connected')
           if (message.type === 'session') {
-            commit('session', message)
+            if (state.keys.length !== 1 || message.key !== state.keys[0]) saveKeys(message.session.code, [message.key])
+            commit('session', { ...message, answered: message.answers === sentId })
+          } else if (message.type === 'replaced') {
+            connection.stop()
+            commit('replaced')
+          } else if (lostJoin && message.type === 'invited') {
+            // The Join gave no seat yet, but may still arrive on the earlier connection. The
+            // player would then have a seat without knowing, so ask for it here. As the same
+            // page as before: a tab that the player joined in since keeps the seat.
+            sendJoin(store, state.form, lostJoin.code, lostJoin.name)
+          } else if (lostJoin && message.type === 'error') {
+            // There is no such Session. The form for the Join is still there.
+            dropKey(lostJoin.code, proposedKey)
+            commit('refused', { form: state.form, field: 'code', message: message.message })
+          } else if (message.type === 'invited') {
+            // Keeps the keys: one may be for a Join of another tab that is on its way.
+            commit('seatless', {
+              code: code(),
+              error: state.keys.length > 0 && { field: 'name', message: 'You no longer have a place in this session. Type a name to join again.' }
+            })
+          } else if (message.reason === 'session-ended') {
+            commit('seatless', { code: code(), error: { field: 'code', message: message.message } })
           } else if (message.type === 'error') {
+            if (state.pending && state.joining) dropKey(state.joining.code, proposedKey)
             commit('refused', { form: state.form, field: FIELD_FOR_REASON[message.reason] ?? null, message: message.message })
           }
         },
-        onClose () {
-          commit('connectionLost')
+        onLost () {
+          commit('disconnected')
         }
       })
     },
     // Checks that are quicker in the browser; the server checks everything again.
-    create ({ commit, state }, { form, name }) {
-      if (state.pending) return
+    create (store, { form, name }) {
+      const { commit } = store
+      if (!canSend(store, form)) return
       if (name.trim() === '') return commit('refused', { form, field: 'name', message: 'Type a name.' })
-      commit('sent', form)
-      connection.send({ type: 'create', name })
+      sendForm(store, form, { type: 'create', name, opening })
     },
-    join ({ commit, state }, { form, code, name }) {
-      if (state.pending) return
+    join (store, { form, code, name }) {
+      const { commit } = store
+      if (!canSend(store, form)) return
       if (code.trim() === '') return commit('refused', { form, field: 'code', message: 'Type the session code.' })
       if (name.trim() === '') return commit('refused', { form, field: 'name', message: 'Type a name.' })
-      commit('sent', form)
-      connection.send({ type: 'join', code, name })
+      opening = nextOpening()
+      sendJoin(store, form, code.trim().toUpperCase(), name)
     },
-    start ({ commit, state }, counters) {
-      if (state.pending) return
-      commit('sent', 'start')
-      connection.send({ type: 'start', counters })
+    start (store, counters) {
+      if (!canSend(store, 'start')) return
+      sendForm(store, 'start', { type: 'start', counters })
     },
     // What this player does in a Game: what their Turn asks for or, for the Host, play again.
-    play ({ commit, state }, message) {
-      if (state.pending) return
-      commit('sent', 'turn')
-      connection.send(message)
+    play (store, message) {
+      if (!canSend(store, 'turn')) return
+      sendForm(store, 'turn', message)
     }
   }
 }

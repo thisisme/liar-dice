@@ -4,7 +4,10 @@
     <!-- Always present, so a refusal is read out even when focus cannot move to it -->
     <p class="visually-hidden" role="alert">{{ announcement }}</p>
 
-    <section v-if="linkCode" aria-labelledby="join-link-heading">
+    <!-- Always present, so that each change is read out. Only shown while the link opens -->
+    <p :class="{ 'visually-hidden': !opening }" role="status">{{ statusReady ? status : '' }}</p>
+
+    <section v-if="linkCode && !opening" aria-labelledby="join-link-heading">
       <h2 id="join-link-heading">Join session {{ linkCode }}</h2>
       <form novalidate @submit.prevent="join('join-link', linkCode, names.link)">
         <TextField
@@ -22,7 +25,7 @@
       <p><a href="/">Start a new session instead</a></p>
     </section>
 
-    <template v-else>
+    <template v-else-if="!opening">
       <section aria-labelledby="create-heading">
         <h2 id="create-heading">Start a new session</h2>
         <form novalidate @submit.prevent="create">
@@ -75,49 +78,71 @@
 <script>
 import TextField from './TextField.vue'
 
-// A Session link carries its code: /?code=ABCDE. Anything else in the link is
-// ignored, so the front page is shown instead.
-function codeFromLink () {
-  const code = new URLSearchParams(location.search).get('code')?.trim().toUpperCase()
-  return /^[A-Z]{5}$/.test(code) ? code : null
-}
+// How long the region for `status` is on the screen before its text. A screen reader that
+// first finds the region with a text in it may not read that out.
+const STATUS_DELAY_MS = 150
 
 export default {
   name: 'FrontPage',
   components: { TextField },
   data () {
     return {
-      linkCode: codeFromLink(),
       announcement: '',
+      status: '',
+      statusReady: false,
       code: '',
       names: { create: '', join: '', link: '' }
     }
   },
   computed: {
+    linkCode () {
+      return this.$store.state.session.linkCode
+    },
+    opening () {
+      return this.$store.state.session.opening
+    },
     error () {
       return this.$store.state.session.error
     }
   },
   watch: {
+    // The form takes the place of the text. With a refusal, that is read out instead.
+    opening () {
+      this.status = this.linkCode && !this.error ? `Join session ${this.linkCode}. Type your name.` : ''
+    },
     // Read out every refusal, the same one again too, and move to the field it is about.
-    error (error) {
-      this.announcement = ''
-      if (!error) return
-      // The link's Session does not exist, as with an old link after the server
-      // restarted. The invite form has no code to correct, so show the front page
-      // with the code and name kept, and the refusal next to the code there.
-      if (error.form === 'join-link' && error.field === 'code') {
-        this.code = this.linkCode
-        this.names.join = this.names.link
-        this.linkCode = null
-        this.$store.commit('session/refused', { ...error, form: 'join' })
-        return
+    // This page can also open with one, when the player has just lost their seat.
+    error: {
+      immediate: true,
+      handler (error) {
+        this.announcement = ''
+        if (!error) return
+        // The link's Session does not exist, or has ended. The invite form has no code to
+        // correct, so show the front page with the code and name kept, and the refusal
+        // next to the code there.
+        if (error.form === 'join-link' && error.field === 'code') {
+          this.code = this.linkCode
+          this.names.join = this.names.link
+          this.status = ''
+          this.$store.commit('session/linkDropped')
+          return
+        }
+        this.$nextTick(() => {
+          this.announcement = error.message
+          if (error.field) this.$refs[`${error.form}-${error.field}`]?.focus()
+        })
       }
-      this.$nextTick(() => {
-        this.announcement = error.message
-        if (error.field) this.$refs[`${error.form}-${error.field}`]?.focus()
-      })
     }
+  },
+  created () {
+    if (this.opening) this.status = `Opening session ${this.linkCode}…`
+  },
+  mounted () {
+    // If the form is there by then, only the form is read out.
+    this.statusTimer = setTimeout(() => { this.statusReady = true }, STATUS_DELAY_MS)
+  },
+  beforeUnmount () {
+    clearTimeout(this.statusTimer)
   },
   methods: {
     fieldError (form, field) {

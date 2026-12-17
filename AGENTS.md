@@ -2,7 +2,7 @@
 
 ## Goal
 
-A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. Players can create and join a Session. The Host can choose starting Counters and start a Game. Every device shows the opening roll-off, play order, Counters and first Turn. Players then play Rounds: roll hidden dice, Announce, Accept (and Reroll, open or hidden) or Challenge. Players without Counters watch, the last one with Counters wins, and the Host can play again with the same Session and scoreboard. `shared/hands.mjs` ranks Hands for both the server and the client. Keep the game rules and interface as they are unless the task asks to change them.
+A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. Players can create and join a Session. The Host can choose starting Counters and start a Game. Every device shows the opening roll-off, play order, Counters and first Turn. Players then play Rounds: roll hidden dice, Announce, Accept (and Reroll, open or hidden) or Challenge. Players without Counters watch, the last one with Counters wins, and the Host can play again with the same Session and scoreboard. A player who disconnects keeps their seat, and gets it back by reopening the link or joining by code again in the same browser, unless the Host has played again in the meantime. A Session ends after an hour with nobody connected, or when the server restarts. `shared/hands.mjs` ranks Hands for both the server and the client. Keep the game rules and interface as they are unless the task asks to change them.
 
 ## First release
 
@@ -35,9 +35,10 @@ A change is verified when all of these pass:
    - A name already in the Session, in any case, is refused next to the name field.
    - The other players see that the Host starts the Game.
    - The Host sees 3 as the default, picks 1 starting Counter using the keyboard and starts the Game.
-   - Every window moves focus to the Game heading and shows the same roll-off, play order, Counters and first Turn. Opening the link in a new window and trying to join is refused.
+   - Every window moves focus to the Game heading and shows the same roll-off, play order, Counters and first Turn. Opening the link in another browser profile or private window and trying to join is refused.
    - The starter rolls and Announces. Only the starter's window shows the dice, until the next player Accepts; then only that player's window does.
    - The player who Accepted makes an Open roll of one die: every window shows the result. Then a Hidden roll of two others: the other windows show only how many. The thrown dice cannot be chosen again.
+   - That player reloads the page: the same dice, Counters and Turn are back. While the page is closed, the other windows show them as disconnected and that the game waits. Reloading the Host's page passes the role to the next connected player, who keeps it.
    - That player is offered only higher Announcements and makes one. The open die stays face up in every window. The next player Challenges.
    - Every window shows the revealed dice, the same result, one Counter fewer for the loser and that the loser is out, until the next starter rolls: the challenger, or the next player with a Counter.
    - The other two play a Round. The player who is out watches without seeing hidden dice. After the Challenge every window names the winner and shows one Game won on the scoreboard.
@@ -49,8 +50,14 @@ Report any step you could not run, in the PR body.
 
 Gaps that later first-release issues close. Change them only when the task is about them.
 
-- A player who closes or reloads the page keeps their seat until the Host plays again, with no way back to it and no sign that they left. The Game waits for them on their Turn, and without the Host nobody can start or play again.
-- Sessions stay in memory until the server restarts.
+- The Host cannot remove a disconnected player. The Game waits for them on their Turn until they return.
+
+Accepted limitations:
+
+- Two tabs of one browser that open the same Session, or join it in one of them, within the same millisecond can get equal or reversed numbers (`nextOpening` in `src/seats.js`). The older tab can then take or keep the seat. Reloading the other tab moves the seat there.
+- A page whose connection died without the browser noticing can show old hidden dice until it finds out: within about 25 seconds while it is open, as it checks the connection every 15 seconds, or within about 8 seconds of the player returning to it. The player has seen those dice before, but the next player may have Accepted them since.
+- Two tabs of one browser that join the same Session under different names at the same time can get a seat each, if neither knows of the other's Join yet. The browser then keeps only one of them. Otherwise a browser has one seat in a Session: joining again gives that seat back, with the name it was first joined with.
+- A browser that blocks site storage cannot keep the key of a seat. Its player can join and play, but closing or reloading the page loses the seat, and a Game then waits for them on their Turn.
 
 ## Conventions
 

@@ -4,6 +4,10 @@
     <!-- Always present, so each change is read out to a player who did not cause it -->
     <p class="visually-hidden" role="status">{{ status }}</p>
 
+    <p v-if="waiting.length">
+      <strong>{{ waiting.join(' ') }}</strong>
+    </p>
+
     <div v-if="game.result">
       <p>{{ challengeText }}</p>
       <DiceRow :dice="game.result.dice" label="Revealed dice" />
@@ -74,6 +78,7 @@
 
 <script>
 import { compareHands, higherAnnouncements } from '../../shared/hands.mjs'
+import { connectionNews } from '../connection-news.js'
 import { describeDice, describeHand } from '../hand-names.js'
 import AnnounceForm from './AnnounceForm.vue'
 import DiceRow from './DiceRow.vue'
@@ -112,31 +117,41 @@ export default {
       if (this.game.phase === 'over') return this.winnerText
       return this.yourTurn ? 'Your turn' : `${this.turnName}'s turn`
     },
-    // Once you have Accepted, while there are dice you have not thrown this Turn.
+    // Why nobody can play on, while the Game waits for a disconnected player.
+    waiting () {
+      if (!this.players[this.game.turn]?.disconnected) return []
+      return [`${this.turnName} is disconnected.`, 'The game waits until they are back.']
+    },
+    // Once you have Accepted, while there are dice you have not thrown this Turn. There
+    // are no dice while the connection is lost.
     canReroll () {
-      const { phase, announcement, thrown = [] } = this.game
-      return phase === 'announce' && this.yourTurn && announcement !== undefined && thrown.length < 5
+      const { phase, announcement, dice, thrown = [] } = this.game
+      return phase === 'announce' && this.yourTurn && announcement !== undefined && dice !== undefined && thrown.length < 5
     },
     hiddenDice () {
       const { dice = [], faceUp = [] } = this.game
       return dice.filter((_, place) => !faceUp.includes(place))
     },
-    // Each Reroll of the player who Accepted last. Only that player gets the faces of
-    // their Hidden rolls from the server.
+    // The player who Accepted last, whose Rerolls are shown.
+    roller () {
+      const { phase, turn, announcement } = this.game
+      return phase === 'announce' ? turn : announcement?.player
+    },
+    // Each of their Rerolls. Only that player gets the faces of their Hidden rolls from
+    // the server.
     rerollTexts () {
-      const { phase, turn, announcement, rerolls = [] } = this.game
-      const player = phase === 'announce' ? turn : announcement?.player
-      return rerolls.map(({ type, count, faces }) => {
-        const who = player === this.you ? 'You' : this.nameOf(player)
-        const roll = type === 'open' ? 'an open roll' : `a hidden roll of ${count} ${count === 1 ? 'die' : 'dice'}`
-        return `${who} made ${roll}${faces ? `: ${describeDice(faces)}` : ''}.`
-      })
+      const { rerolls = [] } = this.game
+      return rerolls.map(this.rerollText)
     },
     mustChallenge () {
       return higherAnnouncements(this.game.announcement).length === 0
     },
     announced () {
       return describeHand(this.game.announcement)
+    },
+    announcementText () {
+      const { announcement } = this.game
+      return `${announcement.player === this.you ? 'You' : this.nameOf(announcement.player)} announced ${this.announced}.`
     },
     challengeText () {
       const { challenger, announcement } = this.game.result
@@ -153,7 +168,7 @@ export default {
     // Empty while the player who lost the Counter has more.
     outText () {
       const { loser } = this.game.result
-      return this.players[loser].counters === 0 ? `${this.nameOf(loser)} has no counters left and is out of the game.` : ''
+      return this.players[loser].counters === 0 ? this.countersText(loser) : ''
     },
     winnerText () {
       return `${this.nameOf(this.game.winner)} wins the game`
@@ -163,6 +178,7 @@ export default {
     statusText () {
       const { phase, announcement, dice, result, rerolls } = this.game
       const next = this.yourTurn ? 'Your turn.' : `${this.turnName}'s turn.`
+      if (phase === 'announce' && this.yourTurn && !dice) return ''
       if (phase === 'roll' || phase === 'over') {
         const outcome = result ? `${this.challengeText} ${this.shownText} ${this.lossText} ${this.outText && `${this.outText} `}` : ''
         if (phase === 'over') return `${outcome}${this.winnerText}.`
@@ -184,9 +200,34 @@ export default {
           ? `${this.turnName} accepted and is choosing a higher hand to announce.`
           : `${this.turnName} rolled the dice and is choosing a hand to announce.`
       }
-      const announcer = announcement.player === this.you ? 'You' : this.nameOf(announcement.player)
       const choice = this.mustChallenge ? 'Nothing ranks higher, so you can only challenge.' : 'Accept or challenge.'
-      return `${announcer} announced ${this.announced}. ${next}${this.yourTurn ? ` ${choice}` : ''}`
+      return `${this.announcementText} ${next}${this.yourTurn ? ` ${choice}` : ''}`
+    },
+    // What happened earlier in the Round that the screen still shows. A player who was away
+    // may have missed it, and one who reloads has it read out again. `event` tells
+    // whether it is news: with the player's place, as a name can be "You", and without
+    // hidden dice, as those go and come back with the connection.
+    earlier () {
+      const { rerolls = [] } = this.game
+      const announced = this.game.announcement ? this.announcementText : ''
+      return [
+        { text: announced, event: announced && `${this.game.announcement.player} ${announced}` },
+        ...rerolls.map(reroll => ({
+          text: this.rerollText(reroll),
+          event: `${this.roller} ${this.rerollText(reroll.type === 'open' ? reroll : { ...reroll, faces: undefined })}`
+        }))
+      ]
+    },
+    // All that is read out when it changes. Any of it can change at once, for a player who
+    // was away in between.
+    readable () {
+      return {
+        status: this.statusText,
+        earlier: this.earlier,
+        waiting: this.waiting,
+        players: this.players,
+        counters: this.players.map(({ counters }) => counters)
+      }
     },
     error () {
       const { error } = this.$store.state.session
@@ -194,13 +235,21 @@ export default {
     }
   },
   watch: {
-    statusText (text) {
-      this.status = text
+    readable (_, before) {
+      const news = this.newsSince(before)
+      // Also when the news is an empty text, or there is none as the connection was lost:
+      // hidden dice must not stay here.
+      if (news.length || this.$store.state.session.offline) this.status = news.join(' ')
     },
     // The controls this player used are gone, so go on from the top of the Round. After
     // a Reroll they are still there while any die is left to throw.
     game (game) {
-      if (!this.acted) return
+      // A control can also go without an action that was answered here, as when this
+      // player was away in between.
+      const focused = this.$el.contains(document.activeElement) ? document.activeElement : null
+      this.$nextTick(() => { if (focused && !focused.isConnected) this.$refs.heading.focus() })
+      // The change may be another player's, with the answer to this one's action to come.
+      if (!this.acted || this.$store.state.session.pending) return
       this.acted = false
       if (game.rerolls && this.canReroll) return
       this.$nextTick(() => this.$refs.heading.focus())
@@ -210,16 +259,61 @@ export default {
     }
   },
   mounted () {
+    // This player may have been away since before the Game started, so compare with its
+    // start: everyone had all their Counters. Who was connected then and who was Host is
+    // known only if this page showed the waiting list.
+    const { session, playersBefore } = this.$store.state.session
+    const start = {
+      status: '',
+      earlier: [],
+      waiting: [],
+      players: playersBefore ?? this.players.map(player => ({ ...player, disconnected: false })),
+      counters: this.players.map(() => session.startingCounters)
+    }
     // Filled in after the first render, as only changes are read out.
-    this.$nextTick(() => { this.status = this.statusText })
+    this.$nextTick(() => { this.status = this.newsSince(start).join(' ') })
   },
   methods: {
     nameOf (player) {
       return this.players[player].name
     },
+    rerollText ({ type, count, faces }) {
+      const who = this.roller === this.you ? 'You' : this.nameOf(this.roller)
+      const roll = type === 'open' ? 'an open roll' : `a hidden roll of ${count} ${count === 1 ? 'die' : 'dice'}`
+      return `${who} made ${roll}${faces ? `: ${describeDice(faces)}` : ''}.`
+    },
+    countersText (player) {
+      const { counters } = this.players[player]
+      if (counters === 0) return `${this.nameOf(player)} has no counters left and is out of the game.`
+      return `${this.nameOf(player)} now has ${counters} ${counters === 1 ? 'counter' : 'counters'}.`
+    },
+    // What changed since `before`, an earlier `readable`, as texts for screen readers.
+    newsSince (before) {
+      const { status, earlier, waiting, players, counters } = this.readable
+      const loser = this.game.result?.loser
+      const missed = [
+        // `status` says who put the last Counter in the Pot while the result is on the screen.
+        ...counters.flatMap((left, player) => {
+          const lost = before.counters[player] - left
+          const text = this.countersText(player)
+          return lost > (player === loser ? 1 : 0) && !status.includes(text) ? [text] : []
+        }),
+        // `status` can repeat the last of these that has its text: two Rerolls can have the same.
+        ...earlier.filter(({ text, event }, index) => {
+          const said = status.includes(text) && earlier.findLastIndex(other => other.text === text) === index
+          return event !== before.earlier[index]?.event && !said
+        }).map(({ text }) => text)
+      ]
+      const played = missed.length > 0 || status !== before.status
+      const waits = waiting.length > 0 && (played || waiting[0] !== before.waiting[0])
+      const news = [...(played ? [...missed, status] : []), ...(waits ? waiting : [])]
+      // That a player disconnected is already said if the Game waits for them.
+      news.push(...connectionNews(before.players, players, this.you).filter(text => !news.includes(text)))
+      return news
+    },
     play (message) {
-      this.acted = true
       this.$store.dispatch('session/play', message)
+      this.acted = this.$store.state.session.pending
     }
   }
 }

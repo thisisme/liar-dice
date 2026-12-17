@@ -18,12 +18,13 @@
     <ol aria-labelledby="players-heading" class="players">
       <li v-for="(player, index) in session.players" :key="player.name">
         {{ player.name }}{{ index === you ? ' (you)' : '' }}
-        <strong v-if="player.host" class="host-label">Host</strong>
+        <strong v-if="player.host" class="mark">Host</strong>
+        <strong v-if="player.disconnected" class="mark">Disconnected</strong>
       </li>
     </ol>
     <p>{{ session.players.length }} of 8 places taken.</p>
 
-    <form v-if="isHost" @submit.prevent="start">
+    <form v-if="isHost" ref="start" @submit.prevent="start">
       <div class="field">
         <label for="starting-counters">Starting counters</label>
         <select
@@ -55,6 +56,7 @@
 </template>
 
 <script>
+import { connectionNews } from '../connection-news.js'
 import ScoreBoard from './ScoreBoard.vue'
 
 export default {
@@ -103,16 +105,22 @@ export default {
         if (error.field === 'counters') this.$refs.counters.focus()
       })
     },
-    // Read out who joins, as the list changes without anyone acting on this device.
+    // Another player became Host while this device was away. The form is about to go, so
+    // if it has focus, go on from the top of the screen.
+    isHost () {
+      if (this.$refs.start?.contains(document.activeElement)) this.$refs.heading.focus()
+    },
+    // Read out who joins, leaves and returns, as the list changes without anyone acting
+    // on this device.
     'session.players' (players, before) {
       const known = new Set(before.map(player => player.name))
       const joined = players.filter(player => !known.has(player.name)).map(player => player.name)
-      if (joined.length) this.status = `${joined.join(', ')} joined.`
+      const news = connectionNews(before, players, this.you)
+      if (joined.length) news.unshift(`${joined.join(', ')} joined.`)
+      if (news.length) this.status = news.join(' ')
     }
   },
   mounted () {
-    // Reloading keeps the link on screen, ready to join again.
-    history.replaceState(null, '', this.link)
     // The form that had focus is gone. Start reading at the new screen.
     this.$refs.heading.focus()
   },
@@ -134,7 +142,7 @@ export default {
 </script>
 
 <style scoped>
-.host-label {
+.mark {
   margin-inline-start: 0.25em;
   padding-inline: 0.3em;
   border: 1px solid currentColor;

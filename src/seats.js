@@ -1,0 +1,55 @@
+// The keys of this browser's seats in each Session, kept so that reopening the link gets
+// the seat back. A browser can refuse to keep anything: then a seat lasts as long as the page.
+const itemFor = code => `liars-dice-seat-${code}`
+
+// 16 random bytes as base64url, which nobody can guess.
+export function newKey () {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+}
+
+// The latest first. There is more than one if a Join waits for its answer or never got
+// one. A key whose seat is gone stays until the browser gets another seat in the Session.
+export function savedKeys (code) {
+  try {
+    const keys = JSON.parse(localStorage.getItem(itemFor(code)))
+    return Array.isArray(keys) ? keys : []
+  } catch {
+    return []
+  }
+}
+
+export function saveKeys (code, keys) {
+  try {
+    if (keys.length) localStorage.setItem(itemFor(code), JSON.stringify(keys))
+    else localStorage.removeItem(itemFor(code))
+  } catch {}
+}
+
+// Returns all keys for the Session, also if the browser did not keep this one.
+export function addKey (code, key) {
+  const keys = [key, ...savedKeys(code).filter(saved => saved !== key)]
+  saveKeys(code, keys)
+  return keys
+}
+
+// Leaves the keys that other tabs have saved.
+export function dropKey (code, key) {
+  saveKeys(code, savedKeys(code).filter(saved => saved !== key))
+}
+
+// Numbers the pages of this browser in the order they are opened or last joined, so that
+// the server can leave a seat with the latest. The time tells apart tabs that open
+// together, before either sees what the other has saved, and chance does so within a
+// millisecond. What is saved keeps the order if the clock is set back.
+export function nextOpening () {
+  let last = 0
+  try {
+    last = Number.parseInt(localStorage.getItem('liars-dice-openings')) || 0
+  } catch {}
+  const opening = Math.max(Date.now() * 1000, last + 1) + Math.floor(Math.random() * 1000)
+  try {
+    localStorage.setItem('liars-dice-openings', opening)
+  } catch {}
+  return opening
+}

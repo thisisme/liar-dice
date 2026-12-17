@@ -39,6 +39,7 @@ test('the Host starts a Game and every device sees the Counters, play order and 
       { name: 'Anna', host: true, gamesWon: 0, counters: 10 },
       { name: 'Bo', host: false, gamesWon: 0, counters: 10 }
     ],
+    startingCounters: 10,
     game: {
       turn: 1,
       phase: 'roll',
@@ -48,8 +49,8 @@ test('the Host starts a Game and every device sees the Counters, play order and 
       ]]
     }
   }
-  expect(await anna.next()).toEqual({ type: 'session', session, you: 0 })
-  expect(await bo.next()).toEqual({ type: 'session', session, you: 1 })
+  expect(await anna.next()).toEqual({ type: 'session', session, you: 0, key: anna.key })
+  expect(await bo.next()).toEqual({ type: 'session', session, you: 1, key: bo.key })
 })
 
 test('a device without a seat and a guest cannot start the Game', async () => {
