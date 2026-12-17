@@ -36,7 +36,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
   let rerolls = []
   // How the last Challenge went, until the next starter rolls.
   let result = null
-  // The player whose removal cancelled the Round, until the next starter rolls.
+  // The player whose removal last cancelled a Round, until the next starter rolls.
   let cancelled = null
 
   const isIn = player => counters[player] > 0
@@ -130,7 +130,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
       const shown = handOf(revealed)
       const loser = compareHands(shown, announcement) < 0 ? announcement.player : player
       counters[loser]--
-      result = { announcement, dice: revealed, ...shown, challenger: player, loser }
+      result = { announcement, dice: revealed, ...shown, challenger: player, loser, ...(!isIn(loser) && { out: true }) }
       endRound(isIn(player) ? player : playerAfter(player))
     }
   }
@@ -148,8 +148,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
       counters[player] = 0
       const awaited = player === turn || (phase === 'respond' && player === announcement.player)
       if (!awaited && winner() === null) return
-      // Before the starter rolls there is no Round to cancel.
-      if (phase !== 'roll') cancelled = player
+      cancelled = player
       endRound(playerAfter(player))
     },
 

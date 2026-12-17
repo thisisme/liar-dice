@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { controlConnection, test } from './phones.js'
+import { controlConnection, openPhone, test } from './phones.js'
 import {
   button, counters, expectDice, expectEveryScreenGood, FIVE_ACES, hiddenDice, openDice, openSession, PAIR_OF_TENS,
   readOut, startGame, stopServer, turnHeading, yourDice
@@ -67,7 +67,7 @@ test('removing the player whose Turn it is cancels the Round on every screen, an
 
   await pressWithKeyboard(anna, 'Remove Bo')
 
-  const cancelled = 'Bo was removed from the game. The round is cancelled, and nobody loses a counter.'
+  const cancelled = 'Bo was removed from the game. The round is cancelled, and nobody loses a counter for it.'
   for (const page of [anna, cleo]) {
     await expect(page.getByText(cancelled, { exact: true })).toBeVisible()
     await expect(counters(page).nth(1)).toHaveText(/^Bo\s*0 counters\s*Out Removed\s*$/)
@@ -135,7 +135,7 @@ test('a removal that leaves one player with Counters makes that player the winne
 
   for (const page of [anna, bo]) {
     await expect(turnHeading(page)).toHaveText('Anna wins the game')
-    await expect(readOut(page)).toHaveText('Cleo was removed from the game. The round is cancelled, and nobody loses a counter. Anna wins the game.')
+    await expect(readOut(page)).toHaveText('Cleo was removed from the game. The round is cancelled, and nobody loses a counter for it. Anna wins the game.')
     // Cleo is no longer in the Session.
     await expect(scores(page)).toHaveText([/Player/, /Anna\s*1/, /Bo\s*0/])
     await expectEveryScreenGood(page)
@@ -144,24 +144,120 @@ test('a removal that leaves one player with Counters makes that player the winne
   await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
 })
 
-test('the result of the last Round stays right when its loser is removed', async ({ browser, baseURL }) => {
-  const { anna, bo, phones: [,, cleo] } = await startGame(browser, baseURL, [FIVE_ACES], { names: ['Anna', 'Bo', 'Cleo'] })
-  await button(anna, 'Roll the dice').click()
-  await anna.getByLabel('Hand', { exact: true }).selectOption('Five of a kind')
-  await anna.getByLabel('Face', { exact: true }).selectOption('Ace')
-  await button(anna, 'Announce').click()
-  await button(bo, 'Challenge').click()
-  await leave(bo, 'Bo', anna, cleo)
+for (const [startingCounters, out] of [[2, false], [1, true]]) {
+  test(`the result of the last Round stays right when its loser is removed: ${startingCounters} starting Counters`, async ({ browser, baseURL }) => {
+    const { anna, bo, phones: [,, cleo] } = await startGame(browser, baseURL, [FIVE_ACES], { names: ['Anna', 'Bo', 'Cleo'], counters: startingCounters })
+    await button(anna, 'Roll the dice').click()
+    await anna.getByLabel('Hand', { exact: true }).selectOption('Five of a kind')
+    await anna.getByLabel('Face', { exact: true }).selectOption('Ace')
+    await button(anna, 'Announce').click()
+    await button(bo, 'Challenge').click()
+    await leave(bo, 'Bo', anna, cleo)
 
-  await button(anna, 'Remove Bo').click()
+    await button(anna, 'Remove Bo').click()
 
-  await expect(turnHeading(cleo)).toHaveText('Your turn')
-  await expect(cleo.getByText('Bo puts a counter in the pot.', { exact: true })).toBeVisible()
-  await expect(readOut(cleo)).toContainText('Your turn. Roll the dice. Bo was removed from the game.')
-  // Bo had Counters left.
-  await expect(cleo.getByText('no counters left')).toHaveCount(0)
-  await expect(cleo.getByText('The round is cancelled')).toHaveCount(0)
+    await expect(counters(cleo).nth(1)).toContainText('Out Removed')
+    await expect(turnHeading(cleo)).toHaveText('Your turn')
+    await expect(cleo.getByText('Bo puts a counter in the pot.', { exact: true })).toBeVisible()
+    await expect(cleo.getByText('Bo has no counters left and is out of the game.', { exact: true })).toHaveCount(out ? 1 : 0)
+    // Bo was to start the next Round only with a Counter left.
+    await expect(cleo.getByText(/The round is cancelled/)).toHaveCount(out ? 0 : 2)
+    if (out) {
+      await expect(readOut(cleo)).toHaveText('Bo was removed from the game.')
+    } else {
+      await expect(readOut(cleo)).toHaveText('Bo challenged Anna, who announced Five of a kind, Aces. The dice show Five of a kind, Aces, which is not lower. ' +
+        'Bo puts a counter in the pot. Bo was removed from the game. The round is cancelled, and nobody loses a counter for it. Your turn. Roll the dice.')
+    }
+  })
+}
+
+test('removing the starter before the first roll cancels the Round on every screen', async ({ browser, baseURL }) => {
+  const { anna, bo, phones: [,, cleo] } = await startGame(browser, baseURL, [], { names: ['Anna', 'Bo', 'Cleo'] })
+  await leave(anna, 'Anna', bo, cleo)
+
+  await button(bo, 'Remove Anna').click()
+
+  const cancelled = 'Anna was removed from the game. The round is cancelled, and nobody loses a counter for it.'
+  await expect(readOut(bo)).toHaveText(`${cancelled} Your turn. Roll the dice.`)
+  await expect(readOut(cleo)).toHaveText(`${cancelled} Bo's turn.`)
+  for (const page of [bo, cleo]) await expect(page.getByText(cancelled, { exact: true })).toBeVisible()
 })
+
+test('a removal that was sent just after the player returned is refused, and says why', async ({ browser, baseURL }) => {
+  const { phones: [anna, bo], link } = await startGame(browser, baseURL, [])
+  const context = await leave(bo, 'Bo', anna)
+  // The request leaves the Host's phone, and arrives once Bo is back.
+  await anna.evaluate(() => {
+    const { send } = WebSocket.prototype
+    WebSocket.prototype.send = function (data) {
+      if (JSON.parse(data).type === 'remove') window.arrive = () => send.call(this, data)
+      else send.call(this, data)
+    }
+  })
+  await button(anna, 'Remove Bo').click()
+  const again = await context.newPage()
+  await again.goto(link)
+  await expect(readOut(anna)).toHaveText('Bo is back.')
+  await expect(anna.getByRole('heading', { name: 'Play order' })).toBeFocused()
+
+  await anna.evaluate(() => window.arrive())
+
+  await expect(anna.getByRole('alert').filter({ hasText: 'Bo is connected, so you cannot remove them.' })).toBeVisible()
+  await expectEveryScreenGood(anna)
+  await expect(counters(again)).toHaveText([/3 counters/, /3 counters/])
+})
+
+test('a removal whose answer is lost counts once, and the Host sees it when they are back', async ({ browser, baseURL }) => {
+  const { phones: [anna, bo] } = await startGame(browser, baseURL, [])
+  await leave(bo, 'Bo', anna)
+  const connection = await controlConnection(anna)
+  await anna.reload()
+  await expect(button(anna, 'Remove Bo')).toBeVisible()
+  connection.deafen()
+  await button(anna, 'Remove Bo').click()
+  // Time for the request to arrive.
+  await anna.waitForTimeout(200)
+  await expect(turnHeading(anna)).toHaveText('Your turn')
+
+  await connection.cut()
+  await expect(anna.getByRole('alert').filter({ hasText: 'You are not connected to the game.' })).toBeVisible()
+  connection.restore()
+
+  await expect(turnHeading(anna)).toHaveText('Anna wins the game')
+  await expect(scores(anna)).toHaveText([/Player/, /Anna\s*1/])
+  await expect(anna.getByText('You are not connected to the game.')).toHaveCount(0)
+})
+
+for (const how of ['by link', 'by code']) {
+  test(`a player who was removed before their Join was answered does not come back by themselves: ${how}`, async ({ browser, baseURL }) => {
+    const { phones: [anna], link } = await openSession(browser, baseURL, [], { names: ['Anna'] })
+    const bo = await openPhone(browser, 'about:blank')
+    const connection = await controlConnection(bo)
+    await bo.goto(how === 'by link' ? link : new URL('/', link).href)
+    const form = how === 'by link' ? bo : bo.getByRole('region', { name: 'Join a session' })
+    if (how === 'by code') await form.getByLabel('Session code').fill(new URL(link).searchParams.get('code'))
+    await form.getByLabel('Your name').fill('Bo')
+    connection.deafen()
+    await button(form, 'Join session').click()
+    await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
+    await connection.cut()
+    await button(anna, 'Remove Bo').click()
+    await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
+
+    connection.restore()
+
+    await expect(bo.getByRole('heading', { name: /^Join session / })).toBeVisible()
+    await expect(bo.getByLabel('Your name')).toHaveAccessibleDescription(NO_LONGER)
+    await expect(bo.getByRole('alert')).toHaveText(NO_LONGER)
+    await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
+    // They can still choose to.
+    await bo.getByLabel('Your name').fill('Bo')
+    await button(bo, 'Join session').click()
+    await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+    await bo.reload()
+    await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+  })
+}
 
 test('focus stays in the list when the player returns just as the Host is about to remove them', async ({ browser, baseURL }) => {
   const { phones: [anna, bo], link } = await openSession(browser, baseURL, [])

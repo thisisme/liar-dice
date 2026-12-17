@@ -114,6 +114,18 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     return players.findIndex(player => player.key === seatKey)
   }
 
+  // Takes the seat of a player away for good. Their page may still send its Join again, if
+  // the answer was lost, so the key must not give them another seat.
+  function endSeat (session, player) {
+    session.oldKeys.add(player.key)
+    player.key = null
+  }
+
+  // Tells a device that it has no seat, and whether the latest of its keys had one.
+  function invite (device, session, key) {
+    device.send({ type: 'invited', ...(session.oldKeys.has(key) && { removed: true }) })
+  }
+
   // A player gets the Session as they may see it, and is told which player they are.
   function sendTo (session, you) {
     const { device, key } = session.players[you]
@@ -144,7 +156,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     const name = message.name.trim()
     if (!nameAllowed(device, name)) return
     const player = newPlayer(name, device, { opening: message.opening }, request)
-    const session = { code: newCode(), players: [player], host: player }
+    const session = { code: newCode(), players: [player], host: player, oldKeys: new Set() }
     sessions.set(session.code, session)
     seated.set(device, session)
     update(session)
@@ -162,6 +174,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     // That player keeps the name they first joined with.
     const you = placeWithKey(session, [message.key, ...message.keys ?? []])
     if (you !== -1) return takeSeat(device, session, you, message.opening, request)
+    if (session.oldKeys.has(message.key)) return invite(device, session, message.key)
     if (session.game) return refuse(device, 'game-in-progress', 'This game has already started.')
     if (session.players.length >= MAX_PLAYERS) {
       return refuse(device, 'session-full', 'This session already has eight players.')
@@ -184,7 +197,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
       return refuse(device, 'session-ended', `Session ${code} has ended or does not exist. Start a new session, or check the code.`)
     }
     const you = placeWithKey(session, message.keys)
-    if (you === -1) return device.send({ type: 'invited' })
+    if (you === -1) return invite(device, session, message.keys[0])
     takeSeat(device, session, you, message.opening, request)
   }
 
@@ -268,11 +281,11 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
       const refusal = session.game.remove(place)
       if (refusal) return refuse(device, refusal.reason, refusal.message)
       player.removed = true
-      player.key = null
       countWin(session)
     } else {
       session.players.splice(place, 1)
     }
+    endSeat(session, player)
     update(session)
   }
 
@@ -285,6 +298,9 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (!session.game) return refuse(device, 'no-game', 'The game has not started.')
     if (session.game.winner() === null) return refuse(device, 'game-in-progress', 'This game is not over yet.')
     session.game = null
+    for (const player of session.players) {
+      if (!player.device.connected && !player.removed) endSeat(session, player)
+    }
     session.players = session.players.filter(player => player.device.connected)
     update(session)
   }

@@ -104,9 +104,54 @@ describe('in the waiting list', () => {
 
     for (const session of Object.values(received)) expect(names(session)).toEqual(['Anna', 'Cleo'])
     const bo = await table.server.connect()
-    expect(await bo.open(table.code, key)).toEqual({ type: 'invited' })
+    expect(await bo.open(table.code, key)).toEqual({ type: 'invited', removed: true })
     expect(names(await bo.join(table.code, 'Bo'))).toEqual(['Anna', 'Cleo', 'Bo'])
     expect((await cleo.next('session')).you).toBe(1)
+  })
+})
+
+describe('the key of a seat that was taken away', () => {
+  // A page sends its Join again when the answer was lost, and one can also arrive late.
+  async function expectNoSeatWith (table, key) {
+    const device = await table.server.connect()
+    const join = { type: 'join', code: table.code, name: 'Cleo', opening: 1000000 }
+    device.send({ ...join, key, keys: [key] })
+    expect(await device.next()).toEqual({ type: 'invited', removed: true })
+    // A new Join that got lost is not taken for the old one.
+    device.send({ type: 'open', code: table.code, keys: ['c'.repeat(22), key], opening: 1000000 })
+    expect(await device.next()).toEqual({ type: 'invited' })
+
+    device.send({ ...join, key: 'c'.repeat(22), keys: [key] })
+    expect((await device.next()).session.players.at(-1).name).toBe('Cleo')
+  }
+
+  test('gives no seat after a removal during a Game, and a new key does', async () => {
+    const table = await openTable([FIVE_ACES], { counters: 1 })
+    const key = await table.leave('Cleo')
+    await table.act('Anna', remove('Cleo'))
+    await playAgain(table)
+
+    await expectNoSeatWith(table, key)
+  })
+
+  test('gives no seat after a removal from the waiting list', async () => {
+    const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
+    await playAgain(table)
+    const key = await table.leave('Bo')
+    await table.act('Anna', remove('Bo'))
+
+    await expectNoSeatWith(table, key)
+  })
+
+  test('gives no seat after "Play again" left the player out', async () => {
+    const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
+    await table.act('Anna', roll)
+    await table.act('Anna', announce('Five of a kind', 6))
+    await table.act('Bo', challenge)
+    const key = await table.leave('Bo')
+    await table.act('Anna', { type: 'play-again' })
+
+    await expectNoSeatWith(table, key)
   })
 })
 
@@ -202,7 +247,17 @@ describe('in a Game', () => {
     expect((await table.act('Cleo', announce('One pair', 4))).Bo.game.turn).toBe(1)
   })
 
-  test('a starter who is removed before rolling cancels nothing, and the last result stays', async () => {
+  test('also before the first roll of the Game', async () => {
+    const table = await openTable([])
+    await table.leave('Anna')
+
+    const { Cleo: session } = await table.act('Bo', remove('Anna'))
+
+    expect(session.game).toEqual({ turn: 1, phase: 'roll', cancelled: 0, rollOff: session.game.rollOff })
+    expect(countersOf(session)).toEqual([0, 3, 3])
+  })
+
+  test('the result of the last Round stays when the next starter is removed', async () => {
     const table = await openTable([FIVE_ACES])
     await table.act('Anna', roll)
     await table.act('Anna', announce('Five of a kind', 6))
@@ -211,7 +266,7 @@ describe('in a Game', () => {
 
     const { Anna: session } = await table.act('Anna', remove('Bo'))
 
-    expect(session.game).toEqual({ ...before.game, turn: 2 })
+    expect(session.game).toEqual({ ...before.game, turn: 2, cancelled: 1 })
     expect(countersOf(session)).toEqual([3, 0, 3])
   })
 
@@ -225,7 +280,8 @@ describe('in a Game', () => {
     const { Anna: session } = await table.act('Anna', remove('Bo'))
 
     expect(session.game).toEqual(before.game)
-    expect(await (await table.server.connect()).open(table.code, key)).toEqual({ type: 'invited' })
+    expect(session.game.result).toMatchObject({ loser: 1, out: true })
+    expect(await (await table.server.connect()).open(table.code, key)).toEqual({ type: 'invited', removed: true })
   })
 
   test.each([
@@ -251,7 +307,6 @@ describe('in a Game', () => {
     await table.act('Anna', remove('Bo'))
     const { Anna: over } = await table.act('Anna', remove('Cleo'))
     expect(over.game).toMatchObject({ phase: 'over', winner: 0 })
-    expect(over.game).not.toHaveProperty('cancelled')
     expect(over.players[0].gamesWon).toBe(1)
 
     expect(await table.refused('Anna', remove('Cleo'))).toBe('unknown-player')
@@ -275,7 +330,7 @@ describe('in a Game', () => {
     await table.act('Anna', remove('Cleo'))
     const cleo = await table.server.connect()
 
-    expect(await cleo.open(table.code, key)).toEqual({ type: 'invited' })
+    expect(await cleo.open(table.code, key)).toEqual({ type: 'invited', removed: true })
     const join = { type: 'join', code: table.code, name: 'Cleo', key: 'c'.repeat(22), keys: [key], opening: 1 }
     cleo.send(join)
     expect(await cleo.next()).toMatchObject({ type: 'error', reason: 'game-in-progress' })

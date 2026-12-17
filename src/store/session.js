@@ -13,6 +13,12 @@ const FIELD_FOR_REASON = {
 // Why nothing can be sent, when a player tries to.
 const OFFLINE_MESSAGE = 'You are not connected to the game. Try again in a moment.'
 
+// For a player who had a seat in the Session.
+const NO_LONGER_SEATED = {
+  field: 'name',
+  message: 'You no longer have a place in this session. You can join as a new player when no game is in progress.'
+}
+
 // A Session link carries its code: /?code=ABCDE. Anything else in the link is
 // ignored, so the front page is shown instead.
 function codeFromLink () {
@@ -41,9 +47,9 @@ let sentId = null
 // The number of this page among those this browser opened. A new one for each Join: the
 // player then wants to play here, also if they opened another page since.
 let opening = nextOpening()
-// The key this page proposes for a seat. Always the same, so that sending a Join again
-// cannot give this player a second seat.
-const proposedKey = newKey()
+// The key this page proposes for a seat. The same each time, so that sending a Join again
+// cannot give this player a second seat. A new one once that seat was taken away.
+let proposedKey = newKey()
 
 function sendForm ({ commit }, form, message, joining = null) {
   commit('sent', { form, joining })
@@ -127,6 +133,7 @@ export default {
     // `error` says so to a player who could expect otherwise.
     seatless (state, { code, error }) {
       state.opening = false
+      state.pending = false
       state.linkCode = code
       state.session = null
       state.you = null
@@ -184,6 +191,11 @@ export default {
           } else if (message.type === 'replaced') {
             connection.stop()
             commit('replaced')
+          } else if (message.type === 'invited' && message.removed) {
+            // Not even a Join that got no answer is sent again: it gave the player a seat,
+            // which was then taken away.
+            proposedKey = newKey()
+            commit('seatless', { code: lostJoin?.code ?? code(), error: NO_LONGER_SEATED })
           } else if (lostJoin && message.type === 'invited') {
             // The Join gave no seat yet, but may still arrive on the earlier connection. The
             // player would then have a seat without knowing, so ask for it here. As the same
@@ -197,7 +209,7 @@ export default {
             // Keeps the keys: one may be for a Join of another tab that is on its way.
             commit('seatless', {
               code: code(),
-              error: state.keys.length > 0 && { field: 'name', message: 'You no longer have a place in this session. You can join as a new player when no game is in progress.' }
+              error: state.keys.length > 0 && NO_LONGER_SEATED
             })
           } else if (message.reason === 'session-ended') {
             commit('seatless', { code: code(), error: { field: 'code', message: message.message } })

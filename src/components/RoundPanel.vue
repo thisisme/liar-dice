@@ -167,16 +167,16 @@ export default {
     lossText () {
       return `${this.nameOf(this.game.result.loser)} puts a counter in the pot.`
     },
-    // Empty while the player who lost the Counter has more, and if the Host removed them:
-    // they may have had more.
+    // Empty if the player who lost the Counter had more, also if the Host removed them since.
     outText () {
-      const { counters, removed } = this.players[this.game.result.loser]
-      return counters === 0 && !removed ? this.countersText(this.game.result.loser) : ''
+      const { loser, out } = this.game.result
+      return out ? this.countersText(loser) : ''
     },
-    // Empty unless the Round ended because the Host removed a player.
+    // Empty unless the Host removed a player on whom the Round depended. The result of the
+    // Round before can still be on the screen.
     cancelledText () {
       const { cancelled } = this.game
-      return cancelled === undefined ? '' : `${removedText(this.players[cancelled])} The round is cancelled, and nobody loses a counter.`
+      return cancelled === undefined ? '' : `${removedText(this.players[cancelled])} The round is cancelled, and nobody loses a counter for it.`
     },
     winnerText () {
       return `${this.nameOf(this.game.winner)} wins the game`
@@ -188,9 +188,9 @@ export default {
       const next = this.yourTurn ? 'Your turn.' : `${this.turnName}'s turn.`
       if (phase === 'announce' && this.yourTurn && !dice) return ''
       if (phase === 'roll' || phase === 'over') {
-        const outcome = result ? `${this.challengeText} ${this.shownText} ${this.lossText} ${this.outText && `${this.outText} `}` : this.cancelledText && `${this.cancelledText} `
-        if (phase === 'over') return `${outcome}${this.winnerText}.`
-        return outcome + next + (this.yourTurn ? ' Roll the dice.' : '')
+        const outcome = result ? [this.challengeText, this.shownText, this.lossText, this.outText] : []
+        const then = phase === 'over' ? `${this.winnerText}.` : next + (this.yourTurn ? ' Roll the dice.' : '')
+        return [...outcome, this.cancelledText, then].filter(Boolean).join(' ')
       }
       if (phase === 'announce' && rerolls) {
         // The count also makes every text differ from the last, so that each is read out.

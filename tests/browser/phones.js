@@ -32,16 +32,17 @@ export async function openPhone (browser, url = '/', options) {
 }
 
 // Puts the connection of a page in the hands of the test: `cut` loses it as a network
-// does, `silence` leaves it open with nothing coming through, `restore` lets new ones work.
+// does, `silence` leaves it open with nothing coming through, `deafen` with nothing coming
+// from the server, `restore` lets new ones work.
 export async function controlConnection (page) {
   let blocked = false
   let routes = []
   await page.routeWebSocket('**/ws', route => {
     if (blocked) return route.close()
-    const connection = { route, server: route.connectToServer(), silent: false }
+    const connection = { route, server: route.connectToServer(), silent: false, deaf: false }
     routes.push(connection)
     route.onMessage(message => { if (!connection.silent) connection.server.send(message) })
-    connection.server.onMessage(message => { if (!connection.silent) route.send(message) })
+    connection.server.onMessage(message => { if (!connection.silent && !connection.deaf) route.send(message) })
   })
   return {
     async cut () {
@@ -51,6 +52,9 @@ export async function controlConnection (page) {
     },
     silence () {
       routes.forEach(connection => { connection.silent = true })
+    },
+    deafen () {
+      routes.forEach(connection => { connection.deaf = true })
     },
     restore () {
       blocked = false
