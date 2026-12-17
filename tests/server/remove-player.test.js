@@ -1,0 +1,290 @@
+import { describe, expect, test } from 'vitest'
+import { accept, announce, challenge, FIVE_ACES, FIVE_NINES, openRoll, roll, startGame } from './game-table.js'
+
+const FOUR = ['Anna', 'Bo', 'Cleo', 'Dilan']
+
+const remove = name => ({ type: 'remove', name })
+const countersOf = session => session.players.map(({ counters }) => counters)
+const names = session => session.players.map(player => player.name)
+
+// A Game at a table where players can leave. `phones` has only those who are connected,
+// by name. Every action resolves with what each of them received.
+async function openTable (throws, options) {
+  const { server, code, devices } = await startGame(throws, options)
+  const { names: players = ['Anna', 'Bo', 'Cleo'] } = options ?? {}
+  const phones = Object.fromEntries(devices.map((device, player) => [players[player], device]))
+  const everyone = async () => Object.fromEntries(await Promise.all(
+    Object.entries(phones).map(async ([name, device]) => [name, (await device.next('session')).session])
+  ))
+  return {
+    server,
+    code,
+    phones,
+    act (name, message) {
+      phones[name].send(message)
+      return everyone()
+    },
+    // Resolves with the key of the seat that the player had.
+    async leave (name) {
+      const device = phones[name]
+      delete phones[name]
+      device.close()
+      await device.closed()
+      await everyone()
+      return device.key
+    },
+    async refused (name, message) {
+      phones[name].send(message)
+      const answer = await phones[name].next()
+      expect(answer.type).toBe('error')
+      return answer.reason
+    }
+  }
+}
+
+// The waiting list after a Game that Anna won, with everyone who is connected.
+async function playAgain (table) {
+  await table.act('Anna', roll)
+  await table.act('Anna', announce('Five of a kind', 6))
+  await table.act('Bo', challenge)
+  return table.act('Anna', { type: 'play-again' })
+}
+
+describe('who can be removed', () => {
+  test('only the Host can remove a player, and only one who is disconnected', async () => {
+    const table = await openTable([])
+
+    expect(await table.refused('Anna', remove('Bo'))).toBe('player-connected')
+    expect(await table.refused('Anna', remove('Anna'))).toBe('player-connected')
+    expect(await table.refused('Anna', remove('Nobody'))).toBe('unknown-player')
+    await table.leave('Bo')
+    expect(await table.refused('Cleo', remove('Bo'))).toBe('host-required')
+
+    const { Cleo: session } = await table.act('Anna', remove('Bo'))
+
+    expect(session.players[1]).toMatchObject({ name: 'Bo', removed: true, counters: 0 })
+    expect(session.players[1]).not.toHaveProperty('disconnected')
+    expect(await table.refused('Anna', remove('Bo'))).toBe('unknown-player')
+  })
+
+  test('a device without a seat cannot remove anyone, and a malformed request is refused', async () => {
+    const table = await openTable([])
+    await table.leave('Bo')
+    const stranger = await table.server.connect()
+    stranger.send(remove('Bo'))
+    expect(await stranger.next()).toMatchObject({ type: 'error', reason: 'host-required' })
+
+    for (const message of [{ type: 'remove' }, remove(1), remove(null), { ...remove('Bo'), player: 1 }]) {
+      expect(await table.refused('Anna', message)).toBe('bad-request')
+    }
+  })
+
+  test('the player who became Host can remove the one who was', async () => {
+    const table = await openTable([FIVE_NINES])
+    await table.leave('Anna')
+
+    const { Bo: session } = await table.act('Bo', remove('Anna'))
+
+    expect(session.players.map(player => player.host)).toEqual([false, true, false])
+    expect(session.game).toMatchObject({ turn: 1, phase: 'roll' })
+  })
+})
+
+describe('in the waiting list', () => {
+  test('the player disappears, and can join again as new with the same name', async () => {
+    const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
+    await playAgain(table)
+    const cleo = await table.server.connect()
+    await cleo.join(table.code, 'Cleo')
+    await Promise.all(Object.values(table.phones).map(device => device.next('session')))
+    table.phones.Cleo = cleo
+    const key = await table.leave('Bo')
+
+    const received = await table.act('Anna', remove('Bo'))
+
+    for (const session of Object.values(received)) expect(names(session)).toEqual(['Anna', 'Cleo'])
+    const bo = await table.server.connect()
+    expect(await bo.open(table.code, key)).toEqual({ type: 'invited' })
+    expect(names(await bo.join(table.code, 'Bo'))).toEqual(['Anna', 'Cleo', 'Bo'])
+    expect((await cleo.next('session')).you).toBe(1)
+  })
+})
+
+describe('in a Game', () => {
+  test('removing the player whose Turn it is cancels the Round, and the next player starts a new one', async () => {
+    const table = await openTable([FIVE_NINES, [4], FIVE_ACES], { names: FOUR })
+    await table.act('Anna', roll)
+    await table.act('Anna', announce('One pair', 2))
+    await table.act('Bo', accept)
+    await table.act('Bo', openRoll(0))
+    await table.leave('Bo')
+
+    const received = await table.act('Anna', remove('Bo'))
+
+    for (const session of Object.values(received)) {
+      expect(countersOf(session)).toEqual([3, 0, 3, 3])
+      expect(session.game).toEqual({ turn: 2, phase: 'roll', cancelled: 1, rollOff: session.game.rollOff })
+    }
+    const { Anna, Cleo } = await table.act('Cleo', roll)
+    expect(Cleo.game).toMatchObject({ turn: 2, phase: 'announce', dice: FIVE_ACES })
+    expect(Anna.game).not.toHaveProperty('dice')
+    expect(Anna.game).not.toHaveProperty('cancelled')
+    // Any Announcement is high enough again, and the Turn passes Bo by.
+    await table.act('Cleo', announce('Highest single number', 1))
+    await table.act('Dilan', accept)
+    await table.act('Dilan', announce('One pair', 1))
+    await table.act('Anna', accept)
+    expect((await table.act('Anna', announce('One pair', 2))).Anna.game.turn).toBe(2)
+  })
+
+  test('also before they Accept', async () => {
+    const table = await openTable([FIVE_NINES])
+    await table.act('Anna', roll)
+    await table.act('Anna', announce('One pair', 2))
+    await table.leave('Bo')
+
+    const { Anna, Cleo } = await table.act('Anna', remove('Bo'))
+
+    expect(Cleo.game).toMatchObject({ turn: 2, phase: 'roll', cancelled: 1 })
+    expect(countersOf(Cleo)).toEqual([3, 0, 3])
+    for (const session of [Anna, Cleo]) {
+      for (const gone of ['announcement', 'dice', 'openDice', 'rerolls']) expect(session.game).not.toHaveProperty(gone)
+    }
+  })
+
+  test('removing the player whose Announcement awaits an answer cancels the Round', async () => {
+    const table = await openTable([FIVE_NINES])
+    await table.act('Anna', roll)
+    await table.act('Anna', announce('One pair', 2))
+    await table.act('Bo', accept)
+    await table.act('Bo', announce('One pair', 3))
+    await table.leave('Bo')
+
+    const { Cleo: session } = await table.act('Anna', remove('Bo'))
+
+    expect(session.game).toMatchObject({ turn: 2, phase: 'roll', cancelled: 1 })
+    expect(session.game).not.toHaveProperty('announcement')
+    expect(countersOf(session)).toEqual([3, 0, 3])
+  })
+
+  test('the next player in order is found past the last one and those who are out', async () => {
+    const table = await openTable([FIVE_ACES, FIVE_NINES], { names: FOUR, counters: 1 })
+    await table.act('Anna', roll)
+    await table.act('Anna', announce('Five of a kind', 6))
+    // Bo is out, so Cleo starts.
+    await table.act('Bo', challenge)
+    await table.act('Cleo', roll)
+    await table.act('Cleo', announce('One pair', 2))
+    await table.act('Dilan', accept)
+    await table.leave('Dilan')
+
+    expect((await table.act('Anna', remove('Dilan'))).Anna.game).toMatchObject({ turn: 0, phase: 'roll' })
+  })
+
+  test('removing anyone else leaves the Round running, also an earlier announcer', async () => {
+    const table = await openTable([FIVE_NINES, [4]], { names: FOUR })
+    await table.act('Anna', roll)
+    await table.act('Anna', announce('One pair', 2))
+    await table.act('Bo', accept)
+    const { Bo: before } = await table.act('Bo', openRoll(0))
+    await table.leave('Dilan')
+    await table.leave('Anna')
+
+    await table.act('Bo', remove('Dilan'))
+    const { Bo: session } = await table.act('Bo', remove('Anna'))
+
+    expect(session.game).toEqual(before.game)
+    expect(countersOf(session)).toEqual([0, 3, 3, 0])
+    expect(await table.refused('Bo', announce('One pair', 1))).toBe('announcement-too-low')
+    await table.act('Bo', announce('One pair', 3))
+    await table.act('Cleo', accept)
+    // Nobody but Bo and Cleo is left to take the Turn.
+    expect((await table.act('Cleo', announce('One pair', 4))).Bo.game.turn).toBe(1)
+  })
+
+  test('a starter who is removed before rolling cancels nothing, and the last result stays', async () => {
+    const table = await openTable([FIVE_ACES])
+    await table.act('Anna', roll)
+    await table.act('Anna', announce('Five of a kind', 6))
+    const { Anna: before } = await table.act('Bo', challenge)
+    await table.leave('Bo')
+
+    const { Anna: session } = await table.act('Anna', remove('Bo'))
+
+    expect(session.game).toEqual({ ...before.game, turn: 2 })
+    expect(countersOf(session)).toEqual([3, 0, 3])
+  })
+
+  test('a player who is already out can be removed', async () => {
+    const table = await openTable([FIVE_ACES], { counters: 1 })
+    await table.act('Anna', roll)
+    await table.act('Anna', announce('Five of a kind', 6))
+    const { Anna: before } = await table.act('Bo', challenge)
+    const key = await table.leave('Bo')
+
+    const { Anna: session } = await table.act('Anna', remove('Bo'))
+
+    expect(session.game).toEqual(before.game)
+    expect(await (await table.server.connect()).open(table.code, key)).toEqual({ type: 'invited' })
+  })
+
+  test.each([
+    ['on their Turn', [announce('One pair', 2)], { cancelled: 1 }],
+    ['during the Turn of the other', [], { cancelled: 1 }]
+  ])('the last player with Counters wins when the only other one is removed: %s', async (_, messages, game) => {
+    const table = await openTable([FIVE_NINES], { names: ['Anna', 'Bo'] })
+    await table.act('Anna', roll)
+    for (const message of messages) await table.act('Anna', message)
+    await table.leave('Bo')
+
+    const { Anna: session } = await table.act('Anna', remove('Bo'))
+
+    expect(session.game).toEqual({ turn: null, phase: 'over', winner: 0, rollOff: session.game.rollOff, ...game })
+    expect(session.players.map(({ gamesWon }) => gamesWon)).toEqual([1, 0])
+    expect(await table.refused('Anna', roll)).toBe('not-your-turn')
+  })
+
+  test('once the Game is over nobody is removed, and the win counts once', async () => {
+    const table = await openTable([])
+    await table.leave('Bo')
+    await table.leave('Cleo')
+    await table.act('Anna', remove('Bo'))
+    const { Anna: over } = await table.act('Anna', remove('Cleo'))
+    expect(over.game).toMatchObject({ phase: 'over', winner: 0 })
+    expect(over.game).not.toHaveProperty('cancelled')
+    expect(over.players[0].gamesWon).toBe(1)
+
+    expect(await table.refused('Anna', remove('Cleo'))).toBe('unknown-player')
+    const { Anna: session } = await table.act('Anna', { type: 'play-again' })
+    expect(session.players).toEqual([{ name: 'Anna', host: true, gamesWon: 1 }])
+  })
+
+  test('a player who disconnects after the Game is left for "Play again"', async () => {
+    const table = await openTable([FIVE_ACES], { names: ['Anna', 'Bo'], counters: 1 })
+    await table.act('Anna', roll)
+    await table.act('Anna', announce('Five of a kind', 6))
+    await table.act('Bo', challenge)
+    await table.leave('Bo')
+
+    expect(await table.refused('Anna', remove('Bo'))).toBe('game-over')
+  })
+
+  test('a removed player cannot return to that Game, and can join as new after "Play again"', async () => {
+    const table = await openTable([FIVE_ACES], { counters: 1 })
+    const key = await table.leave('Cleo')
+    await table.act('Anna', remove('Cleo'))
+    const cleo = await table.server.connect()
+
+    expect(await cleo.open(table.code, key)).toEqual({ type: 'invited' })
+    const join = { type: 'join', code: table.code, name: 'Cleo', key: 'c'.repeat(22), keys: [key], opening: 1 }
+    cleo.send(join)
+    expect(await cleo.next()).toMatchObject({ type: 'error', reason: 'game-in-progress' })
+
+    await playAgain(table)
+    cleo.send(join)
+    const { session, you } = await cleo.next()
+    expect(names(session)).toEqual(['Anna', 'Bo', 'Cleo'])
+    expect(you).toBe(2)
+    expect(session.players[2]).toEqual({ name: 'Cleo', host: false, gamesWon: 0 })
+  })
+})

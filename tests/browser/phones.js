@@ -31,6 +31,33 @@ export async function openPhone (browser, url = '/', options) {
   return page
 }
 
+// Puts the connection of a page in the hands of the test: `cut` loses it as a network
+// does, `silence` leaves it open with nothing coming through, `restore` lets new ones work.
+export async function controlConnection (page) {
+  let blocked = false
+  let routes = []
+  await page.routeWebSocket('**/ws', route => {
+    if (blocked) return route.close()
+    const connection = { route, server: route.connectToServer(), silent: false }
+    routes.push(connection)
+    route.onMessage(message => { if (!connection.silent) connection.server.send(message) })
+    connection.server.onMessage(message => { if (!connection.silent) route.send(message) })
+  })
+  return {
+    async cut () {
+      blocked = true
+      for (const { route, server } of routes) await Promise.all([route.close(), server.close()])
+      routes = []
+    },
+    silence () {
+      routes.forEach(connection => { connection.silent = true })
+    },
+    restore () {
+      blocked = false
+    }
+  }
+}
+
 // Serves the same production build as `baseURL`, with a game server whose dice come
 // from `throws` (five at a time, the roll-off first).
 export async function serveWithDice (baseURL, throws) {

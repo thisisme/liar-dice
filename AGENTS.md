@@ -2,7 +2,7 @@
 
 ## Goal
 
-A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. Players can create and join a Session. The Host can choose starting Counters and start a Game. Every device shows the opening roll-off, play order, Counters and first Turn. Players then play Rounds: roll hidden dice, Announce, Accept (and Reroll, open or hidden) or Challenge. Players without Counters watch, the last one with Counters wins, and the Host can play again with the same Session and scoreboard. A player who disconnects keeps their seat, and gets it back by reopening the link or joining by code again in the same browser, unless the Host has played again in the meantime. A Session ends after an hour with nobody connected, or when the server restarts. `shared/hands.mjs` ranks Hands for both the server and the client. Keep the game rules and interface as they are unless the task asks to change them.
+A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. Players can create and join a Session. The Host can choose starting Counters and start a Game. Every device shows the opening roll-off, play order, Counters and first Turn. Players then play Rounds: roll hidden dice, Announce, Accept (and Reroll, open or hidden) or Challenge. Players without Counters watch, the last one with Counters wins, and the Host can play again with the same Session and scoreboard. A player who disconnects keeps their seat, and gets it back by reopening the link or joining by code again in the same browser, unless the Host has removed them or played again in the meantime. The Host can remove a disconnected player, in the waiting list or during a Game: they are then out, and the Round is cancelled if it was their Turn or their Announcement awaits an answer. A Session ends after an hour with nobody connected, or when the server restarts. `shared/hands.mjs` ranks Hands for both the server and the client. Keep the game rules and interface as they are unless the task asks to change them.
 
 ## First release
 
@@ -43,21 +43,19 @@ A change is verified when all of these pass:
    - Every window shows the revealed dice, the same result, one Counter fewer for the loser and that the loser is out, until the next starter rolls: the challenger, or the next player with a Counter.
    - The other two play a Round. The player who is out watches without seeing hidden dice. After the Challenge every window names the winner and shows one Game won on the scoreboard.
    - Only the Host can play again. Every window returns to the waiting list with the same link and the scoreboard, a fourth player joins with no Games won, and the Host starts with another number of Counters.
+   - A player other than the Host closes the page on their Turn. Only the Host can remove them. Every window then says that the Round is cancelled, shows that player as out and removed with everyone else's Counters as they were, and gives the next player the Turn. Reopening the link, the removed player is told that they have no place and cannot join this Game.
+   - The other players close their pages too. The Host removes them one by one, and wins once nobody else has Counters.
 
 Report any step you could not run, in the PR body.
 
 ## Known behaviour
 
-Gaps that later first-release issues close. Change them only when the task is about them.
-
-- The Host cannot remove a disconnected player. The Game waits for them on their Turn until they return.
-
-Accepted limitations:
+Accepted limitations. Change them only when the task is about them.
 
 - Two tabs of one browser that open the same Session, or join it in one of them, within the same millisecond can get equal or reversed numbers (`nextOpening` in `src/seats.js`). The older tab can then take or keep the seat. Reloading the other tab moves the seat there.
 - A page whose connection died without the browser noticing can show old hidden dice until it finds out: within about 25 seconds while it is open, as it checks the connection every 15 seconds, or within about 8 seconds of the player returning to it. The player has seen those dice before, but the next player may have Accepted them since.
 - Two tabs of one browser that join the same Session under different names at the same time can get a seat each, if neither knows of the other's Join yet. The browser then keeps only one of them. Otherwise a browser has one seat in a Session: joining again gives that seat back, with the name it was first joined with.
-- A browser that blocks site storage cannot keep the key of a seat. Its player can join and play, but closing or reloading the page loses the seat, and a Game then waits for them on their Turn.
+- A browser that blocks site storage cannot keep the key of a seat. Its player can join and play, but closing or reloading the page loses the seat, and a Game then waits for them on their Turn until the Host removes them.
 
 ## Conventions
 

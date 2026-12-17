@@ -166,6 +166,10 @@ a {
   margin-bottom: 1rem;
 }
 
+.form-error:empty {
+  margin: 0;
+}
+
 button {
   min-height: 2.75rem;
   padding: 0.5rem 1.25rem;

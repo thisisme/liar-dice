@@ -16,6 +16,8 @@
       <p v-if="outText">{{ outText }}</p>
     </div>
 
+    <p v-if="cancelledText">{{ cancelledText }}</p>
+
     <p v-if="youAreOut && game.phase !== 'over'">You are out of the game, but you can keep watching.</p>
 
     <p v-if="game.announcement">
@@ -45,7 +47,7 @@
     </template>
 
     <template v-if="game.phase === 'roll'">
-      <p><strong>{{ turnName }}</strong> starts{{ game.result ? ' the next round' : '' }}.</p>
+      <p><strong>{{ turnName }}</strong> starts{{ game.result || cancelledText ? ' the next round' : '' }}.</p>
       <button v-if="yourTurn" type="button" @click="play({ type: 'roll' })">Roll the dice</button>
     </template>
     <template v-else-if="game.phase === 'announce'">
@@ -78,7 +80,7 @@
 
 <script>
 import { compareHands, higherAnnouncements } from '../../shared/hands.mjs'
-import { connectionNews } from '../connection-news.js'
+import { connectionNews, removedText } from '../connection-news.js'
 import { describeDice, describeHand } from '../hand-names.js'
 import AnnounceForm from './AnnounceForm.vue'
 import DiceRow from './DiceRow.vue'
@@ -120,7 +122,7 @@ export default {
     // Why nobody can play on, while the Game waits for a disconnected player.
     waiting () {
       if (!this.players[this.game.turn]?.disconnected) return []
-      return [`${this.turnName} is disconnected.`, 'The game waits until they are back.']
+      return [`${this.turnName} is disconnected.`, 'The game waits until they are back or the host removes them.']
     },
     // Once you have Accepted, while there are dice you have not thrown this Turn. There
     // are no dice while the connection is lost.
@@ -165,10 +167,16 @@ export default {
     lossText () {
       return `${this.nameOf(this.game.result.loser)} puts a counter in the pot.`
     },
-    // Empty while the player who lost the Counter has more.
+    // Empty while the player who lost the Counter has more, and if the Host removed them:
+    // they may have had more.
     outText () {
-      const { loser } = this.game.result
-      return this.players[loser].counters === 0 ? this.countersText(loser) : ''
+      const { counters, removed } = this.players[this.game.result.loser]
+      return counters === 0 && !removed ? this.countersText(this.game.result.loser) : ''
+    },
+    // Empty unless the Round ended because the Host removed a player.
+    cancelledText () {
+      const { cancelled } = this.game
+      return cancelled === undefined ? '' : `${removedText(this.players[cancelled])} The round is cancelled, and nobody loses a counter.`
     },
     winnerText () {
       return `${this.nameOf(this.game.winner)} wins the game`
@@ -180,7 +188,7 @@ export default {
       const next = this.yourTurn ? 'Your turn.' : `${this.turnName}'s turn.`
       if (phase === 'announce' && this.yourTurn && !dice) return ''
       if (phase === 'roll' || phase === 'over') {
-        const outcome = result ? `${this.challengeText} ${this.shownText} ${this.lossText} ${this.outText && `${this.outText} `}` : ''
+        const outcome = result ? `${this.challengeText} ${this.shownText} ${this.lossText} ${this.outText && `${this.outText} `}` : this.cancelledText && `${this.cancelledText} `
         if (phase === 'over') return `${outcome}${this.winnerText}.`
         return outcome + next + (this.yourTurn ? ' Roll the dice.' : '')
       }
@@ -260,14 +268,14 @@ export default {
   },
   mounted () {
     // This player may have been away since before the Game started, so compare with its
-    // start: everyone had all their Counters. Who was connected then and who was Host is
-    // known only if this page showed the waiting list.
+    // start: everyone was there with all their Counters. Who was connected then and who
+    // was Host is known only if this page showed the waiting list.
     const { session, playersBefore } = this.$store.state.session
     const start = {
       status: '',
       earlier: [],
       waiting: [],
-      players: playersBefore ?? this.players.map(player => ({ ...player, disconnected: false })),
+      players: playersBefore ?? this.players.map(player => ({ ...player, disconnected: false, removed: false })),
       counters: this.players.map(() => session.startingCounters)
     }
     // Filled in after the first render, as only changes are read out.
@@ -294,6 +302,8 @@ export default {
       const missed = [
         // `status` says who put the last Counter in the Pot while the result is on the screen.
         ...counters.flatMap((left, player) => {
+          // Who was removed is said below.
+          if (this.players[player].removed) return []
           const lost = before.counters[player] - left
           const text = this.countersText(player)
           return lost > (player === loser ? 1 : 0) && !status.includes(text) ? [text] : []
@@ -307,13 +317,17 @@ export default {
       const played = missed.length > 0 || status !== before.status
       const waits = waiting.length > 0 && (played || waiting[0] !== before.waiting[0])
       const news = [...(played ? [...missed, status] : []), ...(waits ? waiting : [])]
-      // That a player disconnected is already said if the Game waits for them.
-      news.push(...connectionNews(before.players, players, this.you).filter(text => !news.includes(text)))
+      // That a player disconnected is already said if the Game waits for them, and that one
+      // was removed if that cancelled the Round.
+      const said = played && this.cancelledText ? [...news, removedText(players[this.game.cancelled])] : news
+      news.push(...connectionNews(before.players, players, this.you).filter(text => !said.includes(text)))
       return news
     },
     play (message) {
       this.$store.dispatch('session/play', message)
-      this.acted = this.$store.state.session.pending
+      // Nothing is sent while another form, such as to remove a player, waits for its answer.
+      const { pending, form } = this.$store.state.session
+      this.acted = pending && form === 'turn'
     }
   }
 }
@@ -322,9 +336,5 @@ export default {
 <style scoped>
 .rerolls {
   padding-inline-start: 1.5rem;
-}
-
-.form-error:empty {
-  margin: 0;
 }
 </style>

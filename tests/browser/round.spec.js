@@ -291,13 +291,14 @@ test('a refused action is explained and the player can try again', async ({ brow
   })
   await button(anna, 'Roll the dice').click()
 
-  await expect(anna.getByRole('alert')).toHaveText('You cannot do that at this point in the round.')
+  const problem = anna.getByRole('region', { name: 'Your turn' }).getByRole('alert')
+  await expect(problem).toHaveText('You cannot do that at this point in the round.')
   await expect(button(anna, 'Roll the dice')).toBeFocused()
   await expectEveryScreenGood(anna)
 
   await button(anna, 'Roll the dice').click()
   await expect(hiddenDice(anna)).toHaveCount(5)
-  await expect(anna.getByRole('alert')).toBeEmpty()
+  await expect(problem).toBeEmpty()
 })
 
 test('long names fit a screen 320 CSS pixels wide throughout a Round', async ({ browser, baseURL }) => {

@@ -294,7 +294,7 @@ test('a refused start is announced next to the Counter choice and the Host can r
   const counters = host.getByLabel('Starting counters')
   await expect(counters).toBeFocused()
   await expect(counters).toHaveAccessibleDescription(message)
-  await expect(host.getByRole('alert')).toHaveText(message)
+  await expect(host.getByRole('alert').filter({ hasText: message })).toHaveCount(1)
   await expect(host.getByText(message, { exact: true }).first()).toBeVisible()
   await expectAccessible(host)
 

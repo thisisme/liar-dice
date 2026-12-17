@@ -81,7 +81,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
         name: player.name,
         host: player === session.host,
         gamesWon: player.gamesWon,
-        ...(!player.device.connected && { disconnected: true }),
+        ...(player.removed ? { removed: true } : !player.device.connected && { disconnected: true }),
         ...(session.game && { counters: session.game.counters(index) })
       })),
       ...(session.game && { startingCounters: session.startingCounters, game: session.game.viewFor(you) })
@@ -213,7 +213,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   function leave (device) {
     const session = seated.get(device)
     seated.delete(device)
-    // "Play again" may have left this player out already.
+    // "Play again" may have left this player out already, or the Host removed them.
     if (session?.players.some(player => player.device === device)) update(session)
   }
 
@@ -240,9 +240,39 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     const player = session.players.findIndex(player => player.device === device)
     const refusal = session.game.act(player, message)
     if (refusal) return refuse(device, refusal.reason, refusal.message)
-    // Nobody can act once a Game is over, so each win is counted once.
-    const winner = session.game.winner()
-    if (winner !== null) session.players[winner].gamesWon++
+    countWin(session)
+    update(session)
+  }
+
+  // After each change to a Game. Nothing can change once it is over, so each win is
+  // counted once.
+  function countWin ({ game, players }) {
+    const winner = game.winner()
+    if (winner !== null) players[winner].gamesWon++
+  }
+
+  // The Host takes the seat of a disconnected player away for good. During a Game the
+  // others keep their places in order, so the player stays in the list until it is over.
+  function remove (device, { name }) {
+    const session = seated.get(device)
+    if (session?.host.device !== device) {
+      return refuse(device, 'host-required', 'Only the host can remove a player.')
+    }
+    const place = session.players.findIndex(player => player.name === name && !player.removed)
+    if (place === -1) return refuse(device, 'unknown-player', `${name} is no longer in the session.`)
+    const player = session.players[place]
+    if (player.device.connected) {
+      return refuse(device, 'player-connected', `${name} is connected, so you cannot remove them.`)
+    }
+    if (session.game) {
+      const refusal = session.game.remove(place)
+      if (refusal) return refuse(device, refusal.reason, refusal.message)
+      player.removed = true
+      player.key = null
+      countWin(session)
+    } else {
+      session.players.splice(place, 1)
+    }
     update(session)
   }
 
@@ -278,6 +308,8 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
         join(device, message, request)
       } else if (message?.type === 'start' && hasOnly(message, ['type', 'counters'])) {
         start(device, message)
+      } else if (message?.type === 'remove' && typeof message.name === 'string' && hasOnly(message, ['type', 'name'])) {
+        remove(device, message)
       } else if (message?.type === 'play-again' && hasOnly(message, ['type'])) {
         playAgain(device)
       } else if (typeof message?.type === 'string' && Object.hasOwn(GAME_MESSAGES, message.type) && hasOnly(message, GAME_MESSAGES[message.type])) {

@@ -36,6 +36,8 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
   let rerolls = []
   // How the last Challenge went, until the next starter rolls.
   let result = null
+  // The player whose removal cancelled the Round, until the next starter rolls.
+  let cancelled = null
 
   const isIn = player => counters[player] > 0
 
@@ -50,6 +52,18 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
   function winner () {
     const left = counters.flatMap((_, player) => isIn(player) ? [player] : [])
     return left.length === 1 ? left[0] : null
+  }
+
+  // Ends the Round and all that belongs to it. `starter` starts the next one, if the Game
+  // goes on.
+  function endRound (starter) {
+    announcement = null
+    dice = null
+    rerolls = []
+    holder = null
+    const over = winner() !== null
+    turn = over ? null : starter
+    phase = over ? 'over' : 'roll'
   }
 
   // Throws the dice in these places again, or returns why that is refused.
@@ -72,6 +86,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
       dice = rollFive(rollDie).map(face => ({ face, open: false, thrown: false }))
       holder = player
       result = null
+      cancelled = null
       phase = 'announce'
     },
 
@@ -116,13 +131,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
       const loser = compareHands(shown, announcement) < 0 ? announcement.player : player
       counters[loser]--
       result = { announcement, dice: revealed, ...shown, challenger: player, loser }
-      announcement = null
-      dice = null
-      rerolls = []
-      holder = null
-      const over = winner() !== null
-      turn = over ? null : isIn(player) ? player : playerAfter(player)
-      phase = over ? 'over' : 'roll'
+      endRound(isIn(player) ? player : playerAfter(player))
     }
   }
 
@@ -130,6 +139,18 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
     act (player, message) {
       if (player !== turn) return { reason: 'not-your-turn', message: 'It is not your turn.' }
       return actions[message.type](player, message)
+    },
+
+    // Puts a player out of the Game for good, or returns why that is refused. The Round is
+    // cancelled if it cannot go on without them. Nobody loses a Counter for that.
+    remove (player) {
+      if (phase === 'over') return { reason: 'game-over', message: 'The game is over, so nobody can be removed from it.' }
+      counters[player] = 0
+      const awaited = player === turn || (phase === 'respond' && player === announcement.player)
+      if (!awaited && winner() === null) return
+      // Before the starter rolls there is no Round to cancel.
+      if (phase !== 'roll') cancelled = player
+      endRound(playerAfter(player))
     },
 
     counters (player) {
@@ -158,6 +179,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
           rerolls: rerolls.map(({ type, count, faces }) => ({ type, count, ...((holds || type === 'open') && { faces }) }))
         }),
         ...(result && { result }),
+        ...(cancelled !== null && { cancelled }),
         ...(phase === 'over' && { winner: winner() })
       }
     }

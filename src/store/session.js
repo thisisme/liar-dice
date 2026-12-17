@@ -93,6 +93,9 @@ export default {
     // tab or window has the seat. Otherwise null.
     offline: null
   }),
+  getters: {
+    removeError: ({ error }) => error?.form === 'remove' ? error.message : ''
+  },
   mutations: {
     sent (state, { form, joining }) {
       state.form = form
@@ -194,7 +197,7 @@ export default {
             // Keeps the keys: one may be for a Join of another tab that is on its way.
             commit('seatless', {
               code: code(),
-              error: state.keys.length > 0 && { field: 'name', message: 'You no longer have a place in this session. Type a name to join again.' }
+              error: state.keys.length > 0 && { field: 'name', message: 'You no longer have a place in this session. You can join as a new player when no game is in progress.' }
             })
           } else if (message.reason === 'session-ended') {
             commit('seatless', { code: code(), error: { field: 'code', message: message.message } })
@@ -226,6 +229,11 @@ export default {
     start (store, counters) {
       if (!canSend(store, 'start')) return
       sendForm(store, 'start', { type: 'start', counters })
+    },
+    // The Host removes a disconnected player, in the waiting list or during a Game.
+    remove (store, name) {
+      if (!canSend(store, 'remove')) return
+      sendForm(store, 'remove', { type: 'remove', name })
     },
     // What this player does in a Game: what their Turn asks for or, for the Host, play again.
     play (store, message) {

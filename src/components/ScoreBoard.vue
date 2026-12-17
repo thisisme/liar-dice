@@ -17,12 +17,12 @@
 </template>
 
 <script>
-// Games won in this Session, in play order.
+// Games won in this Session, in play order. A removed player is no longer in it.
 export default {
   name: 'ScoreBoard',
   computed: {
     players () {
-      return this.$store.state.session.session.players
+      return this.$store.state.session.session.players.filter(player => !player.removed)
     }
   }
 }
