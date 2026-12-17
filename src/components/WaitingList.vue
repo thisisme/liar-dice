@@ -115,8 +115,9 @@ export default {
     'session.players' (players, before) {
       const known = new Set(before.map(player => player.name))
       const joined = players.filter(player => !known.has(player.name)).map(player => player.name)
-      const news = [joined.length && `${joined.join(', ')} joined.`, connectionNews(before, players, this.you)]
-      if (news.some(Boolean)) this.status = news.filter(Boolean).join(' ')
+      const news = connectionNews(before, players, this.you)
+      if (joined.length) news.unshift(`${joined.join(', ')} joined.`)
+      if (news.length) this.status = news.join(' ')
     }
   },
   mounted () {

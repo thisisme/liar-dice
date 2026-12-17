@@ -287,6 +287,37 @@ describe('coming back', () => {
     expect(await later.open(code, bo.key, 22)).toMatchObject({ type: 'session', you: 1 })
   })
 
+  // A page numbers its messages, also from one connection to the next.
+  test.each([
+    ['opening the link', {}],
+    ['a Join', { type: 'join', name: 'Bo', key: 'c'.repeat(22) }]
+  ])('a late request from an earlier connection of the same page does not take the seat back: %s', async (_, request) => {
+    const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+    const open = { type: 'open', code, keys: [bo.key], opening: 20 }
+    await disconnect(bo)
+    await anna.next('session')
+    const earlier = await server.connect()
+    const current = await server.connect()
+    current.send({ ...open, id: 3 })
+    expect(await current.next()).toMatchObject({ type: 'session', you: 1 })
+    await anna.next('session')
+
+    earlier.send({ ...open, ...request, id: 2 })
+    earlier.send({ type: 'ping', id: 4 })
+
+    expect(await earlier.next()).toEqual({ type: 'pong', answers: 4 })
+    await disconnect(earlier)
+    await served(server)
+    current.send({ ...open, id: 5 })
+    const { type, session } = await current.next()
+    expect(type).toBe('session')
+    expect(disconnected(session)).toEqual([])
+    // A connection the page opens after that still gets the seat.
+    const next = await server.connect()
+    next.send({ ...open, id: 6 })
+    expect(await next.next()).toMatchObject({ type: 'session', you: 1 })
+  })
+
   test('each answer names the message it answers, and what others cause does not', async () => {
     const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
     for (const [message, type] of [[{ type: 'ping' }, 'pong'], [{ type: 'start', counters: 0 }, 'error'], [{ type: 'dance' }, 'error'], [{ type: 'start', counters: 3 }, 'session']]) {

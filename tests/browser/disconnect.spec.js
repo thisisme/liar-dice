@@ -8,6 +8,7 @@ import {
 test.afterEach(stopServer)
 
 const LOST = 'The connection to the game was lost. Connecting again…'
+const WAITS_FOR_BO = 'Bo is disconnected. The game waits until they are back.'
 const MOVED = 'You opened this session in another tab or window. Reload this page to play here instead.'
 
 const waitingList = page => page.getByRole('list', { name: 'Players' }).getByRole('listitem')
@@ -72,8 +73,8 @@ test('a player closes the page on their Turn and reopens the link: same Counters
 
   await expect(counters(anna).nth(1).getByText('Disconnected', { exact: true })).toBeVisible()
   await expect(counters(anna).nth(0).getByText('Disconnected', { exact: true })).toHaveCount(0)
-  await expect(anna.getByText('Bo is disconnected. The game waits until they are back.', { exact: true })).toBeVisible()
-  await expect(readOut(anna)).toHaveText('Bo is disconnected.')
+  await expect(anna.getByRole('strong').filter({ hasText: WAITS_FOR_BO })).toBeVisible()
+  await expect(readOut(anna)).toHaveText(WAITS_FOR_BO)
   await expect(hiddenDice(anna)).toHaveCount(0)
   await expectEveryScreenGood(anna)
 
@@ -995,5 +996,97 @@ for (const [action, type] of [['Create session', 'create'], ['Start game', 'star
     } else {
       await expect(waitingList(anna)).toHaveText(['Anna (you)', 'Bo Host', 'Cleo'])
     }
+  })
+}
+
+test('what a player missed is read out together when they are back, also that the Game waits', async ({ browser, baseURL }) => {
+  const { phones: [anna, bo, cleo] } = await startGame(browser, baseURL, [FIVE_ACES], { names: ['Anna', 'Bo', 'Cleo'] })
+  const connection = await controlConnection(cleo)
+  await cleo.reload()
+  await expect(readOut(cleo)).toHaveText("Anna's turn.")
+  await connection.cut()
+  await expect(cleo.getByRole('alert').filter({ hasText: LOST })).toBeVisible()
+
+  await button(anna, 'Roll the dice').click()
+  await button(anna, 'Announce').click()
+  await expect(turnHeading(bo)).toHaveText('Your turn')
+  await bo.close()
+  await expect(readOut(anna)).toHaveText(WAITS_FOR_BO)
+  connection.restore()
+
+  await expect(readOut(cleo)).toHaveText(`Anna announced Highest single number, Nine. Bo's turn. ${WAITS_FOR_BO}`)
+})
+
+test('a player who missed an Announcement and Rerolls hears of each, and what comes after only once', async ({ browser, baseURL }) => {
+  const { phones: [anna, bo, cleo] } = await startGame(browser, baseURL, [FIVE_ACES, [5], [1, 1]], { names: ['Anna', 'Bo', 'Cleo'] })
+  const connection = await controlConnection(cleo)
+  await cleo.reload()
+  await expect(readOut(cleo)).toHaveText("Anna's turn.")
+  await connection.cut()
+
+  await button(anna, 'Roll the dice').click()
+  await button(anna, 'Announce').click()
+  await button(bo, 'Accept').click()
+  await yourDice(bo).nth(0).check()
+  await button(bo, 'Open roll').click()
+  await expect(yourDice(bo).nth(0)).toBeDisabled()
+  await yourDice(bo).nth(1).check()
+  await yourDice(bo).nth(2).check()
+  await button(bo, 'Hidden roll').click()
+  await expect(readOut(bo)).toContainText('3 of 5 dice thrown this turn.')
+  connection.restore()
+
+  await expect(readOut(cleo)).toHaveText('Anna announced Highest single number, Nine. Bo made an open roll: King. ' +
+    'Bo made a hidden roll of 2 dice. 3 of 5 dice thrown this turn.')
+
+  await button(bo, 'Announce').click()
+  await expect(readOut(cleo)).toHaveText(/^Bo announced [^.]*\. Your turn\. Accept or challenge\.$/)
+})
+
+test('when the Turn passes to a player who is away, that the Game waits is read out, also after a reload', async ({ browser, baseURL }) => {
+  const { phones: [anna, bo, cleo] } = await startGame(browser, baseURL, [FIVE_ACES], { names: ['Anna', 'Bo', 'Cleo'] })
+  await bo.close()
+  await expect(readOut(cleo)).toHaveText('Bo is disconnected.')
+
+  await button(anna, 'Roll the dice').click()
+  await button(anna, 'Announce').click()
+
+  const everything = `Anna announced Highest single number, Nine. Bo's turn. ${WAITS_FOR_BO}`
+  await expect(readOut(cleo)).toHaveText(everything)
+  await cleo.reload()
+  await expect(readOut(cleo)).toHaveText(everything)
+})
+
+test('a player who was away from the waiting list hears that someone joined and left again', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const connection = await controlConnection(anna)
+  const link = await createSession(anna, 'Anna')
+  await connection.cut()
+  const bo = await openPhone(browser)
+  await join(bo, link, 'Bo')
+  await bo.close()
+  connection.restore()
+
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo Disconnected'])
+  await expect(readOut(anna)).toHaveText('Bo joined. Bo is disconnected.')
+})
+
+for (const [left, loss] of [[1, 'Anna now has 1 counter.'], [0, 'Anna has no counters left and is out of the game.']]) {
+  test(`a player who missed the end of a Round hears who lost a Counter: ${left} left`, async ({ browser, baseURL }) => {
+    const { phones: [anna, bo, cleo] } = await startGame(browser, baseURL, [PAIR_OF_TENS, FIVE_ACES], { counters: left + 1, names: ['Anna', 'Bo', 'Cleo'] })
+    const connection = await controlConnection(cleo)
+    await cleo.reload()
+    await expect(readOut(cleo)).toHaveText("Anna's turn.")
+    await connection.cut()
+
+    await button(anna, 'Roll the dice').click()
+    await anna.getByLabel('Hand').selectOption('Five of a kind')
+    await button(anna, 'Announce').click()
+    await button(bo, 'Challenge').click()
+    await button(bo, 'Roll the dice').click()
+    await expect(turnHeading(anna)).toHaveText("Bo's turn")
+    connection.restore()
+
+    await expect(readOut(cleo)).toHaveText(`${loss} Bo rolled the dice and is choosing a hand to announce.`)
   })
 }

@@ -6,6 +6,8 @@ const ANSWER_WITHIN = 8000
 
 // The device's connection to the game server, which is opened again whenever it is lost.
 // Messages are numbered, and the server's answer to each repeats its number as `answers`.
+// The numbers go on from one connection to the next, so the server can also tell that a
+// message of an earlier connection arrived late.
 // `greeting` gives the first message for each connection, or nothing. Messages sent before
 // it first opens are queued.
 export function openConnection ({ greeting, onMessage, onLost }) {

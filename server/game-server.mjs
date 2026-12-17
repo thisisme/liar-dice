@@ -74,7 +74,7 @@ export function attachGameServer (httpServer, { hotReload, rollDie } = {}) {
         message = null
       }
       answers = Number.isSafeInteger(id) ? id : undefined
-      sessions.receive(device, message)
+      sessions.receive(device, message, answers)
       answers = undefined
     })
   })

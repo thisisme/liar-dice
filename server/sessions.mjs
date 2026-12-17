@@ -27,8 +27,9 @@ const newKey = () => randomBytes(16).toString('base64url')
 // A player as they join a Session. Only their own device knows the key, which gives
 // them their seat back on another connection. A browser numbers its pages in the order
 // they were opened or last joined: `opening` is the number of the one that has the seat.
-function newPlayer (name, device, { key = newKey(), opening }) {
-  return { name, device, opening: Number.isSafeInteger(opening) ? opening : 0, key, gamesWon: 0 }
+// `request` is the number of the message with which that page last got it.
+function newPlayer (name, device, { key = newKey(), opening }, request) {
+  return { name, device, opening: Number.isSafeInteger(opening) ? opening : 0, request, key, gamesWon: 0 }
 }
 
 function hasOnly (message, fields) {
@@ -139,17 +140,17 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     }
   }
 
-  function create (device, message) {
+  function create (device, message, request) {
     const name = message.name.trim()
     if (!nameAllowed(device, name)) return
-    const player = newPlayer(name, device, { opening: message.opening })
+    const player = newPlayer(name, device, { opening: message.opening }, request)
     const session = { code: newCode(), players: [player], host: player }
     sessions.set(session.code, session)
     seated.set(device, session)
     update(session)
   }
 
-  function join (device, message) {
+  function join (device, message, request) {
     const code = message.code.trim().toUpperCase()
     const name = message.name.trim()
     if (!nameAllowed(device, name)) return
@@ -160,7 +161,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     // The same request again, as its answer was lost, or a browser that has a seat already.
     // That player keeps the name they first joined with.
     const you = placeWithKey(session, [message.key, ...message.keys ?? []])
-    if (you !== -1) return takeSeat(device, session, you, message.opening)
+    if (you !== -1) return takeSeat(device, session, you, message.opening, request)
     if (session.game) return refuse(device, 'game-in-progress', 'This game has already started.')
     if (session.players.length >= MAX_PLAYERS) {
       return refuse(device, 'session-full', 'This session already has eight players.')
@@ -170,13 +171,13 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (sameName) {
       return refuse(device, 'name-taken', `Someone in this session is already called ${sameName.name}. Choose another name.`)
     }
-    session.players.push(newPlayer(name, device, message))
+    session.players.push(newPlayer(name, device, message, request))
     seated.set(device, session)
     update(session)
   }
 
   // A device opens the link of a Session: back to its seat, or else free to join.
-  function open (device, message) {
+  function open (device, message, request) {
     const code = message.code.trim().toUpperCase()
     const session = sessions.get(code)
     if (!session) {
@@ -184,23 +185,26 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     }
     const you = placeWithKey(session, message.keys)
     if (you === -1) return device.send({ type: 'invited' })
-    takeSeat(device, session, you, message.opening)
+    takeSeat(device, session, you, message.opening, request)
   }
 
   // Gives the device of a player who has shown the key their seat.
-  function takeSeat (device, session, you, opening) {
+  function takeSeat (device, session, you, opening, request) {
     const player = session.players[you]
     if (player.device === device) return sendTo(session, you)
     if (seated.has(device)) return refuseSecondSeat(device)
     // An earlier page that connects again by itself leaves the seat to the latest.
     if (opening < player.opening) return device.send({ type: 'replaced' })
+    // Held up on an earlier connection of the page that has the seat, which gave that
+    // connection up and needs no answer there.
+    if (opening === player.opening && request < player.request) return
     // The player has left the device before, even if the server has not noticed yet that
     // its connection is lost, or it is another tab. So a Host passes the role on.
     const before = player.device
     before.send({ type: 'replaced' })
     before.close()
     leave(before)
-    Object.assign(player, { device, opening })
+    Object.assign(player, { device, opening, request })
     seated.set(device, session)
     update(session)
   }
@@ -257,19 +261,20 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   return {
     leave,
 
-    // Handles one message from a player device. Anything malformed is refused.
-    receive (device, message) {
+    // Handles one message from a player device. Anything malformed is refused. A page
+    // numbers its messages from one connection to the next; `request` is that number.
+    receive (device, message, request = 0) {
       if (seated.has(device) && (message?.type === 'create' || message?.type === 'join')) {
         refuseSecondSeat(device)
       } else if (message?.type === 'ping' && hasOnly(message, ['type'])) {
         // A browser cannot otherwise tell whether its connection still works.
         device.send({ type: 'pong' })
       } else if (message?.type === 'open' && isOpenRequest(message)) {
-        open(device, message)
+        open(device, message, request)
       } else if (message?.type === 'create' && typeof message.name === 'string') {
-        create(device, message)
+        create(device, message, request)
       } else if (message?.type === 'join' && isJoinRequest(message)) {
-        join(device, message)
+        join(device, message, request)
       } else if (message?.type === 'start' && hasOnly(message, ['type', 'counters'])) {
         start(device, message)
       } else if (message?.type === 'play-again' && hasOnly(message, ['type'])) {
