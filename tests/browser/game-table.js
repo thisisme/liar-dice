@@ -19,9 +19,9 @@ export async function join (page, link, name) {
   await expect(page.getByRole('heading', { name: 'Waiting for players' })).toBeVisible()
 }
 
-// Phones in a Game that Anna, the Host, starts. Each later throw comes from `throws`.
-// Everything each phone receives is kept. `phones` are in play order.
-export async function startGame (browser, baseURL, throws, { counters = 3, names = ['Anna', 'Bo'], ...phone } = {}) {
+// Phones in the Session that Anna, the Host, created. Each throw after the roll-off of its
+// first Game comes from `throws`. Everything each phone receives is kept.
+export async function openSession (browser, baseURL, throws, { names = ['Anna', 'Bo'], ...phone } = {}) {
   server = await serveWithDice(baseURL, [...names.map((_, player) => player === 0 ? FIVE_ACES : FIVE_NINES), ...throws])
   const phones = await Promise.all(names.map(() => openPhone(browser, 'about:blank', phone)))
   for (const page of phones) {
@@ -34,10 +34,17 @@ export async function startGame (browser, baseURL, throws, { counters = 3, names
   await button(anna, 'Create session').click()
   const link = await anna.getByLabel('Link to share').inputValue()
   for (const [index, guest] of guests.entries()) await join(guest, link, names[index + 1])
+  return { phones, link }
+}
+
+// The same phones once Anna has started the Game. `phones` are in play order.
+export async function startGame (browser, baseURL, throws, { counters = 3, ...players } = {}) {
+  const { phones, link } = await openSession(browser, baseURL, throws, players)
+  const [anna, bo] = phones
   await anna.getByLabel('Starting counters').selectOption(String(counters))
   await button(anna, 'Start game').click()
   for (const page of phones) await expect(page.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
-  return { anna, bo: phones[1], phones, link }
+  return { anna, bo, phones, link }
 }
 
 export const hiddenDice = page => page.getByRole('group', { name: 'Hidden dice' }).getByRole('img')

@@ -39,6 +39,7 @@ test('the Host starts a Game and every device sees the Counters, play order and 
       { name: 'Anna', host: true, gamesWon: 0, counters: 10 },
       { name: 'Bo', host: false, gamesWon: 0, counters: 10 }
     ],
+    startingCounters: 10,
     game: {
       turn: 1,
       phase: 'roll',

@@ -223,7 +223,7 @@ export default {
         earlier: this.earlierTexts,
         waiting: this.waiting,
         players: this.players,
-        loser: this.game.result?.loser
+        counters: this.players.map(({ counters }) => counters)
       }
     },
     error () {
@@ -232,21 +232,9 @@ export default {
     }
   },
   watch: {
-    readable ({ status, earlier, waiting, players, loser }, before) {
-      const missed = [
-        // `status` says who put the last Counter in the Pot while the result is on the screen.
-        ...players.flatMap(({ counters }, player) => {
-          const lost = before.players[player].counters - counters
-          return lost > (player === loser ? 1 : 0) ? [this.countersText(player)] : []
-        }),
-        ...earlier.filter((text, index) => text !== before.earlier[index])
-      ].filter(text => !status.includes(text))
-      const played = missed.length > 0 || status !== before.status
-      const waits = waiting.length > 0 && (played || waiting[0] !== before.waiting[0])
-      const news = [...(played ? [...missed, status] : []), ...(waits ? waiting : [])]
-      // That a player disconnected is already said if the Game waits for them.
-      news.push(...connectionNews(before.players, players, this.you).filter(text => !news.includes(text)))
-      // Also when `status` became empty, as hidden dice must not stay here.
+    readable (_, before) {
+      const news = this.newsSince(before)
+      // Also when the news is an empty text, as hidden dice must not stay here.
       if (news.length) this.status = news.join(' ')
     },
     // The controls this player used are gone, so go on from the top of the Round. After
@@ -267,8 +255,19 @@ export default {
     }
   },
   mounted () {
+    // This player may have been away since before the Game started, so compare with its
+    // start: everyone had all their Counters. Who was connected then and who was Host is
+    // known only if this page showed the waiting list.
+    const { session, playersBefore } = this.$store.state.session
+    const start = {
+      status: '',
+      earlier: [],
+      waiting: [],
+      players: playersBefore ?? this.players.map(player => ({ ...player, disconnected: false })),
+      counters: this.players.map(() => session.startingCounters)
+    }
     // Filled in after the first render, as only changes are read out.
-    this.$nextTick(() => { this.status = [this.statusText, ...this.waiting].join(' ') })
+    this.$nextTick(() => { this.status = this.newsSince(start).join(' ') })
   },
   methods: {
     nameOf (player) {
@@ -278,6 +277,30 @@ export default {
       const { counters } = this.players[player]
       if (counters === 0) return `${this.nameOf(player)} has no counters left and is out of the game.`
       return `${this.nameOf(player)} now has ${counters} ${counters === 1 ? 'counter' : 'counters'}.`
+    },
+    // What changed since `before`, an earlier `readable`, as texts for screen readers.
+    newsSince (before) {
+      const { status, earlier, waiting, players, counters } = this.readable
+      const loser = this.game.result?.loser
+      const missed = [
+        // `status` says who put the last Counter in the Pot while the result is on the screen.
+        ...counters.flatMap((left, player) => {
+          const lost = before.counters[player] - left
+          const text = this.countersText(player)
+          return lost > (player === loser ? 1 : 0) && !status.includes(text) ? [text] : []
+        }),
+        // `status` can repeat the last of these that has its text: two Rerolls can have the same.
+        ...earlier.filter((text, index) => {
+          const said = status.includes(text) && earlier.lastIndexOf(text) === index
+          return text !== before.earlier[index] && !said
+        })
+      ]
+      const played = missed.length > 0 || status !== before.status
+      const waits = waiting.length > 0 && (played || waiting[0] !== before.waiting[0])
+      const news = [...(played ? [...missed, status] : []), ...(waits ? waiting : [])]
+      // That a player disconnected is already said if the Game waits for them.
+      news.push(...connectionNews(before.players, players, this.you).filter(text => !news.includes(text)))
+      return news
     },
     play (message) {
       this.$store.dispatch('session/play', message)

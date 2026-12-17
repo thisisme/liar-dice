@@ -1,8 +1,8 @@
 import { expect } from '@playwright/test'
 import { openPhone, test } from './phones.js'
 import {
-  button, counters, expectDice, expectEveryScreenGood, FIVE_ACES, hiddenDice, join, openDice, PAIR_OF_TENS, readOut,
-  startGame, stopServer, turnHeading, yourDice
+  button, counters, expectDice, expectEveryScreenGood, FIVE_ACES, hiddenDice, join, openDice, openSession, PAIR_OF_TENS,
+  readOut, startGame, stopServer, turnHeading, yourDice
 } from './game-table.js'
 
 test.afterEach(stopServer)
@@ -169,6 +169,33 @@ test('a phone that wakes up with a dead connection connects again', async ({ bro
 
   await expect(waitingList(anna)).toContainText(['Anna (you)', 'Bo'])
   await expect(anna.getByText(LOST)).toHaveCount(0)
+})
+
+test('an open page notices by itself that its connection died, and the announcer\'s old dice go', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [PAIR_OF_TENS])
+  const again = await (await closeAndOpen(anna, 'about:blank')).open()
+  await again.clock.install()
+  const connection = await controlConnection(again)
+  await again.goto(link)
+  await button(again, 'Roll the dice').click()
+  await button(again, 'Announce').click()
+  await expect(hiddenDice(again)).toHaveCount(5)
+  // A working connection passes every check.
+  for (let check = 0; check < 3; check++) {
+    await again.clock.runFor(15000)
+    await again.waitForTimeout(100)
+  }
+  await expect(hiddenDice(again)).toHaveCount(5)
+  await expect(again.getByText(LOST)).toHaveCount(0)
+
+  connection.silence()
+  await button(bo, 'Accept').click()
+  await expect(yourDice(bo)).toHaveCount(5)
+  await expect(hiddenDice(again)).toHaveCount(5)
+  await again.clock.runFor(25000)
+
+  await expect(hiddenDice(again)).toHaveCount(0)
+  await expect(turnHeading(again)).toHaveText("Bo's turn")
 })
 
 test('a Host who is away in the page returns as a player, with focus on the screen', async ({ browser }) => {
@@ -397,7 +424,7 @@ async function loseJoin (page, { arrives }) {
 
 for (const way of ['link', 'code']) {
   for (const arrives of [true, false]) {
-    test(`a Join by ${way} that gets no answer ${arrives ? 'still gives the player their seat' : 'and never arrived can be sent again'}`, async ({ browser }) => {
+    test(`a Join by ${way} that gets no answer ${arrives ? 'still gives the player their seat' : 'and never arrived is sent again'}`, async ({ browser }) => {
       const anna = await openPhone(browser)
       const link = await createSession(anna, 'Anna')
       const bo = await openPhone(browser, 'about:blank')
@@ -409,18 +436,97 @@ for (const way of ['link', 'code']) {
       await button(form, 'Join session').click()
       await expect(bo.getByText(LOST)).toBeVisible()
 
-      if (!arrives) {
-        await expect(bo.getByRole('status')).toHaveText('You are connected again.')
-        await expect(bo.getByRole('alert')).toBeEmpty()
-        await expect(form.getByLabel('Your name')).toHaveValue('Bo')
-        await button(form, 'Join session').click()
-      }
-
       await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
       await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
     })
   }
 }
+
+// Joins on a page whose Join is held up. The page gives that connection up and connects
+// again, while the Join can still reach the server on it: `deliver` lets it. Until then, the
+// page stays without a connection for as long as the test wants: `restore` ends that.
+async function delayJoin (page, link, name) {
+  let deliver
+  let down = false
+  await page.clock.install()
+  await page.routeWebSocket('**/ws', route => {
+    if (down) return route.close()
+    const server = route.connectToServer()
+    let held = false
+    route.onMessage(message => {
+      if (deliver || JSON.parse(message).type !== 'join') return server.send(message)
+      held = true
+      down = true
+      deliver = () => server.send(message)
+    })
+    server.onMessage(message => { if (!held) route.send(message) })
+    // The server does not hear that the page gave the connection up.
+    route.onClose(() => { if (!held) server.close() })
+  })
+  await page.goto(link)
+  await page.getByLabel('Your name').fill(name)
+  await button(page, 'Join session').click()
+  await expect.poll(() => typeof deliver).toBe('function')
+  await page.clock.runFor(8000)
+  await expect(page.getByText(LOST)).toBeVisible()
+  return {
+    deliver,
+    async restore () {
+      down = false
+      await page.clock.runFor(16000)
+      await expect(page.getByText(LOST)).toHaveCount(0)
+    }
+  }
+}
+
+test('a Join that arrives after the page connected again does not leave a seat the player does not know about', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser, 'about:blank')
+  const { deliver, restore } = await delayJoin(bo, link, 'Bo')
+  await restore()
+
+  deliver()
+
+  await expect(waitingList(anna)).toContainText(['Anna (you)', 'Bo'])
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+  await button(anna, 'Start game').click()
+  await expect(bo.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
+  await expect(counters(anna).getByText('Disconnected', { exact: true })).toHaveCount(0)
+})
+
+test('a Join that is sent again and refused says why next to the form', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser, 'about:blank')
+  const { restore } = await delayJoin(bo, link, 'Bo')
+  await join(await openPhone(browser), link, 'bo')
+
+  await restore()
+
+  const name = bo.getByLabel('Your name')
+  await expect(name).toHaveAccessibleDescription('Someone in this session is already called bo. Choose another name.')
+  await expect(name).toBeFocused()
+  await name.fill('Cleo')
+  await button(bo, 'Join session').click()
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'bo', 'Cleo (you)'])
+})
+
+test('a Join that is sent again leaves the seat to the tab that the player joined in since', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser, 'about:blank')
+  const { restore } = await delayJoin(bo, link, 'Bo')
+  const second = await bo.context().newPage()
+  await join(second, link, 'Cleo')
+
+  await restore()
+
+  await expect(bo.getByRole('alert').first()).toHaveText(MOVED)
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Cleo'])
+  await second.reload()
+  await expect(waitingList(second)).toHaveText(['Anna Host', 'Cleo (you)'])
+})
 
 // Joins by code on the front page, which is open already.
 async function joinByCode (page, link, name) {
@@ -1041,6 +1147,64 @@ test('a player who missed an Announcement and Rerolls hears of each, and what co
 
   await button(bo, 'Announce').click()
   await expect(readOut(cleo)).toHaveText(/^Bo announced [^.]*\. Your turn\. Accept or challenge\.$/)
+})
+
+// A Game that starts while Cleo has no connection, so that its screen opens only once they are back.
+async function startWithoutCleo (browser, baseURL, throws, startingCounters) {
+  const { phones: [anna, bo, cleo] } = await openSession(browser, baseURL, throws, { names: ['Anna', 'Bo', 'Cleo'] })
+  const connection = await controlConnection(cleo)
+  await cleo.reload()
+  await expect(waitingList(cleo)).toHaveText(['Anna Host', 'Bo', 'Cleo (you)'])
+  await connection.cut()
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo', 'Cleo Disconnected'])
+  await anna.getByLabel('Starting counters').selectOption(String(startingCounters))
+  await button(anna, 'Start game').click()
+  return { anna, bo, cleo, connection }
+}
+
+test('a player who was away when the Game started hears of the Announcement and each Reroll', async ({ browser, baseURL }) => {
+  const { anna, bo, cleo, connection } = await startWithoutCleo(browser, baseURL, [FIVE_ACES, [5], [1, 1], [1, 1]], 3)
+  await button(anna, 'Roll the dice').click()
+  await button(anna, 'Announce').click()
+  await button(bo, 'Accept').click()
+  await yourDice(bo).nth(0).check()
+  await button(bo, 'Open roll').click()
+  for (const [first, second] of [[1, 2], [3, 4]]) {
+    await expect(yourDice(bo).nth(first - 1)).toBeDisabled()
+    await yourDice(bo).nth(first).check()
+    await yourDice(bo).nth(second).check()
+    await button(bo, 'Hidden roll').click()
+  }
+  await expect(readOut(bo)).toContainText('5 of 5 dice thrown this turn.')
+
+  connection.restore()
+
+  const everything = 'Anna announced Highest single number, Nine. Bo made an open roll: King. ' +
+    'Bo made a hidden roll of 2 dice. Bo made a hidden roll of 2 dice. 5 of 5 dice thrown this turn.'
+  await expect(cleo.getByRole('heading', { name: 'Game in progress' })).toBeFocused({ timeout: 20000 })
+  await expect(readOut(cleo)).toHaveText(everything)
+  await expectEveryScreenGood(cleo)
+  await cleo.reload()
+  await expect(readOut(cleo)).toHaveText(everything)
+})
+
+test('a player who was away when the Game started hears who lost a Counter, who left and who is Host', async ({ browser, baseURL }) => {
+  const { anna, bo, cleo, connection } = await startWithoutCleo(browser, baseURL, [PAIR_OF_TENS, FIVE_ACES], 2)
+  await button(anna, 'Roll the dice').click()
+  await anna.getByLabel('Hand').selectOption('Five of a kind')
+  await button(anna, 'Announce').click()
+  await button(bo, 'Challenge').click()
+  await button(bo, 'Roll the dice').click()
+  await expect(turnHeading(anna)).toHaveText("Bo's turn")
+  await anna.close()
+  await expect(readOut(bo)).toHaveText('Anna is disconnected. You are now the host.')
+
+  connection.restore()
+
+  const missed = 'Anna now has 1 counter. Bo rolled the dice and is choosing a hand to announce. Anna is disconnected.'
+  await expect(readOut(cleo)).toHaveText(`${missed} Bo is now the host.`, { timeout: 20000 })
+  await cleo.reload()
+  await expect(readOut(cleo)).toHaveText(missed)
 })
 
 test('when the Turn passes to a player who is away, that the Game waits is read out, also after a reload', async ({ browser, baseURL }) => {

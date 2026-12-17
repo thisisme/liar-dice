@@ -84,7 +84,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
         ...(!player.device.connected && { disconnected: true }),
         ...(session.game && { counters: session.game.counters(index) })
       })),
-      ...(session.game && { game: session.game.viewFor(you) })
+      ...(session.game && { startingCounters: session.startingCounters, game: session.game.viewFor(you) })
     }
   }
 
@@ -229,6 +229,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (!Number.isInteger(counters) || counters < 1 || counters > 10) {
       return refuse(device, 'invalid-counters', 'Choose a whole number from 1 to 10 for starting counters.')
     }
+    session.startingCounters = counters
     session.game = createGame({ playerCount: session.players.length, counters, rollDie })
     update(session)
   }

@@ -50,6 +50,13 @@ function sendForm ({ commit }, form, message, joining = null) {
   sentId = connection.send(message)
 }
 
+function sendJoin (store, form, code, name) {
+  // Saved before the answer comes, in case it never does. With the keys that were saved
+  // before, the server gives a browser that has a seat in the Session that one.
+  const keys = addKey(code, proposedKey)
+  sendForm(store, form, { type: 'join', code, name, key: proposedKey, keys, opening }, { code, name, keys })
+}
+
 export default {
   namespaced: true,
   state: () => ({
@@ -62,6 +69,8 @@ export default {
     opening: codeFromLink() !== null,
     // The Session as the server last sent it, or null before joining.
     session: null,
+    // Its players as the server sent them the time before, or null.
+    playersBefore: null,
     // This device's place in play order.
     you: null,
     // What gets this device its seat back, the latest first. Read once: a key that another
@@ -72,8 +81,8 @@ export default {
     // True while the server has not answered the last form. Only one form is
     // sent at a time, so each answer belongs to `form`.
     pending: false,
-    // The Join this player last sent: its code, and the keys that can give them a seat
-    // there. null if the last form was another.
+    // The Join this player last sent: its code and name, and the keys that can give them a
+    // seat there. null if the last form was another.
     joining: null,
     // That Join, while the connection was lost before the server answered. The player may
     // have a seat there.
@@ -95,6 +104,7 @@ export default {
     },
     session (state, { session, you, key, answered }) {
       state.opening = false
+      state.playersBefore = state.session?.players ?? null
       state.session = session
       state.addressCode = session.code
       state.you = you
@@ -151,7 +161,8 @@ export default {
     }
   },
   actions: {
-    connect ({ commit, state }) {
+    connect (store) {
+      const { commit, state } = store
       const code = () => state.session?.code ?? state.lostJoin?.code ?? state.linkCode
       connection = openConnection({
         // Finds out what the link leads to, and gets this browser's seat back if it has one,
@@ -170,13 +181,15 @@ export default {
           } else if (message.type === 'replaced') {
             connection.stop()
             commit('replaced')
-          } else if (lostJoin) {
-            // The Join gave no seat, and the form for it is still there. Unless there is no
-            // such Session, the Join may still arrive, so its key is kept.
-            if (message.type === 'error') {
-              dropKey(lostJoin.code, proposedKey)
-              commit('refused', { form: state.form, field: 'code', message: message.message })
-            }
+          } else if (lostJoin && message.type === 'invited') {
+            // The Join gave no seat yet, but may still arrive on the earlier connection. The
+            // player would then have a seat without knowing, so ask for it here. As the same
+            // page as before: a tab that the player joined in since keeps the seat.
+            sendJoin(store, state.form, lostJoin.code, lostJoin.name)
+          } else if (lostJoin && message.type === 'error') {
+            // There is no such Session. The form for the Join is still there.
+            dropKey(lostJoin.code, proposedKey)
+            commit('refused', { form: state.form, field: 'code', message: message.message })
           } else if (message.type === 'invited') {
             // Keeps the keys: one may be for a Join of another tab that is on its way.
             commit('seatless', {
@@ -207,12 +220,8 @@ export default {
       if (!canSend(store, form)) return
       if (code.trim() === '') return commit('refused', { form, field: 'code', message: 'Type the session code.' })
       if (name.trim() === '') return commit('refused', { form, field: 'name', message: 'Type a name.' })
-      const sessionCode = code.trim().toUpperCase()
-      // Saved before the answer comes, in case it never does. With the keys that were saved
-      // before, the server gives a browser that has a seat in the Session that one.
-      const keys = addKey(sessionCode, proposedKey)
       opening = nextOpening()
-      sendForm(store, form, { type: 'join', code, name, key: proposedKey, keys, opening }, { code: sessionCode, keys })
+      sendJoin(store, form, code.trim().toUpperCase(), name)
     },
     start (store, counters) {
       if (!canSend(store, 'start')) return
