@@ -262,11 +262,6 @@ test('an announcer without a connection does not go on seeing dice that the next
   await boAgain.reload()
   const roll = boAgain.getByText('You made a hidden roll of 1 die: Nine.', { exact: true })
   await expect(roll).toBeVisible()
-  // While it is their Turn, the Game waits and the dice are still theirs.
-  await connection.cut()
-  await expect(boAgain.getByText(LOST)).toBeVisible()
-  await expect(yourDice(boAgain)).toHaveCount(5)
-  connection.restore()
   await expect(boAgain.getByText(LOST)).toHaveCount(0)
   await button(boAgain, 'Announce').click()
   await expect(hiddenDice(boAgain)).toHaveCount(5)
@@ -281,6 +276,56 @@ test('an announcer without a connection does not go on seeing dice that the next
   // Anna has not answered yet, so Bo may see them again.
   await expect(hiddenDice(boAgain)).toHaveCount(5)
   await expect(roll).toBeVisible()
+})
+
+test('a tab without a connection does not go on showing dice once the player has gone on in another', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [PAIR_OF_TENS, [1]])
+  await button(anna, 'Roll the dice').click()
+  await button(anna, 'Announce').click()
+  await button(bo, 'Accept').click()
+  await yourDice(bo).nth(0).check()
+  await button(bo, 'Hidden roll').click()
+  const first = await (await closeAndOpen(bo, link)).open()
+  const connection = await controlConnection(first)
+  await first.reload()
+  await expect(yourDice(first)).toHaveCount(5)
+  await yourDice(first).nth(1).focus()
+
+  await connection.cut()
+
+  await expect(first.getByText(LOST)).toBeVisible()
+  await expect(yourDice(first)).toHaveCount(0)
+  await expect(hiddenDice(first)).toHaveCount(0)
+  await expect(first.getByText('You made a hidden roll of 1 die.', { exact: true })).toBeVisible()
+  await expect(turnHeading(first)).toBeFocused()
+  await expect(readOut(first)).toBeEmpty()
+  await expectEveryScreenGood(first)
+  const second = await first.context().newPage()
+  await second.goto(link)
+  await expect(yourDice(second)).toHaveCount(5)
+  await button(second, 'Announce').click()
+  await button(anna, 'Accept').click()
+  await expect(yourDice(anna)).toHaveCount(5)
+  await expect(yourDice(first)).toHaveCount(0)
+  await expect(hiddenDice(first)).toHaveCount(0)
+})
+
+test('a starter who loses the connection before announcing gets the dice back with it', async ({ browser, baseURL }) => {
+  const { anna, link } = await startGame(browser, baseURL, [PAIR_OF_TENS])
+  const again = await (await closeAndOpen(anna, link)).open()
+  const connection = await controlConnection(again)
+  await again.reload()
+  await button(again, 'Roll the dice').click()
+  await expect(hiddenDice(again)).toHaveCount(5)
+
+  await connection.cut()
+  await expect(again.getByText(LOST)).toBeVisible()
+  await expect(hiddenDice(again)).toHaveCount(0)
+  await expectEveryScreenGood(again)
+  connection.restore()
+
+  await expect(hiddenDice(again)).toHaveCount(5)
+  await expect(readOut(again)).toHaveText(/^You rolled .*Announce a hand\.$/)
 })
 
 test('a player whose Announcement got no answer does not go on seeing the dice', async ({ browser, baseURL }) => {
@@ -376,6 +421,59 @@ for (const way of ['link', 'code']) {
   }
 }
 
+// Joins by code on a page that loses the answer, and whose connection stays lost until
+// the test restores it.
+async function joinByCodeAndLoseAnswer (page, link, name) {
+  let answered = false
+  let down = false
+  await page.routeWebSocket('**/ws', route => {
+    if (down) return route.close()
+    const server = route.connectToServer()
+    server.onMessage(message => {
+      if (answered || JSON.parse(message).type !== 'session') return route.send(message)
+      answered = true
+      down = true
+      return Promise.all([route.close(), server.close()])
+    })
+  })
+  await page.goto('/')
+  const form = page.getByRole('region', { name: 'Join a session' })
+  await form.getByLabel('Session code').fill(new URL(link).searchParams.get('code').toLowerCase())
+  await form.getByLabel('Your name').fill(name)
+  await button(form, 'Join session').click()
+  await expect(page.getByText(LOST)).toBeVisible()
+  return { restore () { down = false } }
+}
+
+test('a Join by code that got no answer still leads to the Game after a reload, if the Host has started', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser, 'about:blank')
+  const connection = await joinByCodeAndLoseAnswer(bo, link, 'Bo')
+  await button(anna, 'Start game').click()
+  await expect(anna.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
+
+  connection.restore()
+  await expect(bo.getByRole('heading', { name: 'Game in progress' })).toBeFocused({ timeout: 20000 })
+  await expect(bo).toHaveURL(link)
+  await bo.reload()
+
+  await expect(bo.getByRole('heading', { name: 'Game in progress' })).toBeFocused()
+  await expect(counters(bo).nth(1)).toContainText('Bo (you)')
+})
+
+test('reloading gets the seat after a Join by code that got no answer, also before the page has connected again', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser, 'about:blank')
+  const connection = await joinByCodeAndLoseAnswer(bo, link, 'Bo')
+
+  connection.restore()
+  await bo.reload()
+
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+})
+
 test('a player who reopens the link after a Join that got no answer has their seat', async ({ browser }) => {
   const anna = await openPhone(browser)
   const link = await createSession(anna, 'Anna')
@@ -389,6 +487,36 @@ test('a player who reopens the link after a Join that got no answer has their se
   const again = await (await closeAndOpen(bo, link)).open()
 
   await expect(waitingList(again)).toHaveText(['Anna Host', 'Bo (you)'])
+})
+
+test('a tab opened while a Join is on its way does not cost the player that seat', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser, 'about:blank')
+  // The Join reaches the server only when the test says so, and its answer never comes.
+  let deliver
+  await bo.routeWebSocket('**/ws', route => {
+    const server = route.connectToServer()
+    route.onMessage(message => {
+      if (JSON.parse(message).type === 'join') deliver = () => server.send(message)
+      else server.send(message)
+    })
+    server.onMessage(message => { if (!deliver) route.send(message) })
+  })
+  await bo.goto(link)
+  await bo.getByLabel('Your name').fill('Bo')
+  await button(bo, 'Join session').click()
+  await expect.poll(() => typeof deliver).toBe('function')
+
+  const second = await bo.context().newPage()
+  await second.goto(link)
+  await expect(button(second, 'Join session')).toBeVisible()
+  deliver()
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
+  await bo.close()
+  await second.reload()
+
+  await expect(waitingList(second)).toHaveText(['Anna Host', 'Bo (you)'])
 })
 
 test('a Join that got no answer leaves the seat to the tab that the player opened since', async ({ browser }) => {

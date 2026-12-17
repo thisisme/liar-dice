@@ -8,8 +8,8 @@ export function newKey () {
   return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
 }
 
-// The latest first. There is more than one only while a Join waits for its answer, or if
-// the answer never came.
+// The latest first. There is more than one if a Join waits for its answer or never got
+// one. A key whose seat is gone stays until the browser gets another seat in the Session.
 export function savedKeys (code) {
   try {
     const keys = JSON.parse(localStorage.getItem(itemFor(code)))
@@ -31,8 +31,8 @@ export function addKey (code, key) {
 }
 
 // Leaves the keys that other tabs have saved.
-export function dropKeys (code, keys) {
-  saveKeys(code, savedKeys(code).filter(saved => !keys.includes(saved)))
+export function dropKey (code, key) {
+  saveKeys(code, savedKeys(code).filter(saved => saved !== key))
 }
 
 // Numbers the pages of this browser in the order they are opened, so that the server can

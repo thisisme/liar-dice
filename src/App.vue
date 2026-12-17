@@ -38,6 +38,12 @@ export default {
     },
     offline () {
       return this.$store.state.session.offline
+    },
+    // The Session in which this device has a seat, or may have one after a Join that got
+    // no answer.
+    seatCode () {
+      const { session, lostJoin } = this.$store.state.session
+      return session?.code ?? lostJoin
     }
   },
   watch: {
@@ -49,6 +55,10 @@ export default {
     },
     offline (offline, before) {
       this.connectionStatus = before === 'lost' && !offline ? 'You are connected again.' : ''
+    },
+    // Reloading opens the Session again, whichever screen is showing.
+    seatCode (code) {
+      if (code) history.replaceState(null, '', `/?code=${encodeURIComponent(code)}`)
     }
   },
   created () {

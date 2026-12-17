@@ -52,6 +52,10 @@ Gaps that later first-release issues close. Change them only when the task is ab
 
 - The Host cannot remove a disconnected player. The Game waits for them on their Turn until they return.
 
+Accepted limitations:
+
+- Two tabs of one browser that open the same Session within the same millisecond can get equal or reversed numbers (`nextOpening` in `src/seats.js`). The older tab can then take or keep the seat. Reloading the other tab moves the seat there.
+
 ## Conventions
 
 - The default branch is `main`.

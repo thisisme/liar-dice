@@ -120,8 +120,6 @@ export default {
     }
   },
   mounted () {
-    // Reloading keeps the link on screen, ready to join again.
-    history.replaceState(null, '', this.link)
     // The form that had focus is gone. Start reading at the new screen.
     this.$refs.heading.focus()
   },

@@ -118,7 +118,7 @@ export default {
       return this.yourTurn ? 'Your turn' : `${this.turnName}'s turn`
     },
     // Once you have Accepted, while there are dice you have not thrown this Turn. There
-    // are no dice while the connection is lost and they may be another player's by now.
+    // are no dice while the connection is lost.
     canReroll () {
       const { phase, announcement, dice, thrown = [] } = this.game
       return phase === 'announce' && this.yourTurn && announcement !== undefined && dice !== undefined && thrown.length < 5

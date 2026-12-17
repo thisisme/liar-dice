@@ -1,5 +1,5 @@
 import { openConnection } from '../connection.js'
-import { addKey, dropKeys, newKey, nextOpening, savedKeys, saveKeys } from '../seats.js'
+import { addKey, dropKey, newKey, nextOpening, savedKeys, saveKeys } from '../seats.js'
 
 // Which field a refusal from the server is about.
 const FIELD_FOR_REASON = {
@@ -28,7 +28,7 @@ function canSend ({ commit, state }, form) {
   return false
 }
 
-// A Game as everyone but the player with the hidden dice sees it.
+// A Game as it is shown without the hidden dice, as to everyone but the player who has them.
 function withoutHiddenDice ({ dice, faceUp, thrown, ...game }) {
   if (!game.rerolls) return game
   return { ...game, rerolls: game.rerolls.map(({ faces, ...reroll }) => reroll.type === 'open' ? { ...reroll, faces } : reroll) }
@@ -122,10 +122,11 @@ export default {
     },
     disconnected (state) {
       state.offline = 'lost'
-      // The next player may Accept this player's Announcement in the meantime, or the one
-      // they have just sent. Then this player may not see the dice.
+      // The dice can become another player's without this page hearing of it: the next
+      // player Accepts, perhaps after this player went on in another tab. So they are
+      // shown again only when the server sends them again.
       const { session } = state
-      if (session?.game && (session.game.phase === 'respond' || state.pending)) state.session = { ...session, game: withoutHiddenDice(session.game) }
+      if (session?.game) state.session = { ...session, game: withoutHiddenDice(session.game) }
       // The answer to a form that was sent will not come any more.
       if (!state.pending) return
       state.pending = false
@@ -160,11 +161,14 @@ export default {
             connection.stop()
             commit('replaced')
           } else if (lostJoin) {
-            // The Join never arrived, and the form for it is still there.
-            dropKeys(lostJoin, [proposedKey])
-            if (message.type === 'error') commit('refused', { form: state.form, field: 'code', message: message.message })
+            // The Join gave no seat, and the form for it is still there. Unless there is no
+            // such Session, the Join may still arrive, so its key is kept.
+            if (message.type === 'error') {
+              dropKey(lostJoin, proposedKey)
+              commit('refused', { form: state.form, field: 'code', message: message.message })
+            }
           } else if (message.type === 'invited') {
-            dropKeys(code(), state.keys)
+            // Keeps the keys: one may be for a Join of another tab that is on its way.
             commit('seatless', {
               code: code(),
               error: state.keys.length > 0 && { field: 'name', message: 'You no longer have a place in this session. Type a name to join again.' }
@@ -172,7 +176,7 @@ export default {
           } else if (message.reason === 'session-ended') {
             commit('seatless', { code: code(), error: { field: 'code', message: message.message } })
           } else if (message.type === 'error') {
-            if (state.pending && state.joining) dropKeys(state.joining, [proposedKey])
+            if (state.pending && state.joining) dropKey(state.joining, proposedKey)
             commit('refused', { form: state.form, field: FIELD_FOR_REASON[message.reason] ?? null, message: message.message })
           }
         },
