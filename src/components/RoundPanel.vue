@@ -204,16 +204,17 @@ export default {
       return `${this.announcementText} ${next}${this.yourTurn ? ` ${choice}` : ''}`
     },
     // What happened earlier in the Round that the screen still shows. A player who was away
-    // may have missed it, and one who reloads has it read out again. `event` is the text
-    // without hidden dice: those go and come back with the connection, which is not news.
+    // may have missed it, and one who reloads has it read out again. `event` tells
+    // whether it is news: with the player's place, as a name can be "You", and without
+    // hidden dice, as those go and come back with the connection.
     earlier () {
       const { rerolls = [] } = this.game
       const announced = this.game.announcement ? this.announcementText : ''
       return [
-        { text: announced, event: announced },
+        { text: announced, event: announced && `${this.game.announcement.player} ${announced}` },
         ...rerolls.map(reroll => ({
           text: this.rerollText(reroll),
-          event: this.rerollText(reroll.type === 'open' ? reroll : { ...reroll, faces: undefined })
+          event: `${this.roller} ${this.rerollText(reroll.type === 'open' ? reroll : { ...reroll, faces: undefined })}`
         }))
       ]
     },

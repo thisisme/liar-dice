@@ -5,7 +5,7 @@
     <p class="visually-hidden" role="alert">{{ announcement }}</p>
 
     <!-- Always present, so that each change is read out. Only shown while the link opens -->
-    <p :class="{ 'visually-hidden': !opening }" role="status">{{ status }}</p>
+    <p :class="{ 'visually-hidden': !opening }" role="status">{{ statusReady ? status : '' }}</p>
 
     <section v-if="linkCode && !opening" aria-labelledby="join-link-heading">
       <h2 id="join-link-heading">Join session {{ linkCode }}</h2>
@@ -78,6 +78,10 @@
 <script>
 import TextField from './TextField.vue'
 
+// How long the region for `status` is on the screen before its text. A screen reader that
+// first finds the region with a text in it may not read that out.
+const STATUS_DELAY_MS = 150
+
 export default {
   name: 'FrontPage',
   components: { TextField },
@@ -85,6 +89,7 @@ export default {
     return {
       announcement: '',
       status: '',
+      statusReady: false,
       code: '',
       names: { create: '', join: '', link: '' }
     }
@@ -129,9 +134,15 @@ export default {
       }
     }
   },
+  created () {
+    if (this.opening) this.status = `Opening session ${this.linkCode}…`
+  },
   mounted () {
-    // Filled in after the first render, as only changes are read out.
-    this.$nextTick(() => { if (this.opening) this.status = `Opening session ${this.linkCode}…` })
+    // If the form is there by then, only the form is read out.
+    this.statusTimer = setTimeout(() => { this.statusReady = true }, STATUS_DELAY_MS)
+  },
+  beforeUnmount () {
+    clearTimeout(this.statusTimer)
   },
   methods: {
     fieldError (form, field) {

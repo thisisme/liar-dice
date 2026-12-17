@@ -889,6 +889,34 @@ test('opening a link and the Join form that follows are read out', async ({ brow
   await expectEveryScreenGood(bo)
 })
 
+test('the region that reads out the opening of a link is on the screen before its text', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const code = new URL(link).searchParams.get('code')
+  // On this phone time stands still, except when the test lets it pass.
+  const openAt = async answered => {
+    const phone = await openPhone(browser, 'about:blank')
+    await phone.clock.install({ time: 0 })
+    await phone.clock.pauseAt(1000)
+    if (!answered) await phone.routeWebSocket('**/ws', () => {})
+    await phone.goto(link)
+    return phone
+  }
+
+  const waiting = await openAt(false)
+  await expect(readOut(waiting)).toBeAttached()
+  await expect(readOut(waiting)).toBeEmpty()
+  await waiting.clock.runFor(500)
+  await expect(readOut(waiting)).toHaveText(`Opening session ${code}…`)
+
+  // The answer comes before the text, so only the form is read out.
+  const answered = await openAt(true)
+  await expect(answered.getByRole('heading', { name: `Join session ${code}` })).toBeVisible()
+  await expect(readOut(answered)).toBeEmpty()
+  await answered.clock.runFor(500)
+  await expect(readOut(answered)).toHaveText(`Join session ${code}. Type your name.`)
+})
+
 test('a page waits longer each time the server does not answer, and at once when the player returns to it', async ({ browser }) => {
   const anna = await openPhone(browser, 'about:blank')
   await anna.clock.install()
@@ -1253,6 +1281,32 @@ test('a player who reloads after Rerolls hears all of them, and only they hear t
 
   await anna.reload()
   await expect(readOut(anna)).toHaveText(/^Bo made a hidden roll of 2 dice\. Bo made an open roll: King\. Bo announced /)
+})
+
+test('a player who was away hears of the Reroll of a player called "You", also when it is like their own', async ({ browser, baseURL }) => {
+  const { phones: [anna, bo, you] } = await startGame(browser, baseURL, [FIVE_ACES, [1], [1]], { names: ['Anna', 'Bo', 'You'] })
+  const connection = await controlConnection(bo)
+  await bo.reload()
+  await button(anna, 'Roll the dice').click()
+  await button(anna, 'Announce').click()
+  await button(bo, 'Accept').click()
+  await yourDice(bo).nth(0).check()
+  await button(bo, 'Hidden roll').click()
+  await expect(yourDice(bo).nth(0)).toBeDisabled()
+  await button(bo, 'Announce').click()
+  await expect(readOut(bo)).toHaveText(/^You announced [^.]*\. You's turn\.$/)
+  await connection.cut()
+  await expect(bo.getByText(LOST)).toBeVisible()
+
+  await button(you, 'Accept').click()
+  await yourDice(you).nth(0).check()
+  await button(you, 'Hidden roll').click()
+  await expect(yourDice(you).nth(0)).toBeDisabled()
+  await button(you, 'Announce').click()
+  await expect(turnHeading(anna)).toHaveText('Your turn')
+  connection.restore()
+
+  await expect(readOut(bo)).toHaveText(/^You made a hidden roll of 1 die\. You announced [^.]*\. Anna's turn\.$/)
 })
 
 test('a player who was away when the Game started hears who lost a Counter, who left and who is Host', async ({ browser, baseURL }) => {
