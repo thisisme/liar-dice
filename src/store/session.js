@@ -54,6 +54,9 @@ export default {
   state: () => ({
     // The code in the link this page was opened with, while it leads to a Session.
     linkCode: codeFromLink(),
+    // The code for the link in the address bar, so that reloading opens the Session again,
+    // whichever screen is showing.
+    addressCode: codeFromLink(),
     // True until the server has said what the link leads to.
     opening: codeFromLink() !== null,
     // The Session as the server last sent it, or null before joining.
@@ -83,12 +86,15 @@ export default {
     sent (state, { form, joining }) {
       state.form = form
       state.joining = joining
+      // Before the answer comes: the player may have a seat by then, and reload.
+      if (joining) state.addressCode = joining
       state.pending = true
       state.error = null
     },
     session (state, { session, you, key, answered }) {
       state.opening = false
       state.session = session
+      state.addressCode = session.code
       state.you = you
       state.keys = [key]
       // Others can change the Session while this player's form or action is in flight.
@@ -97,6 +103,8 @@ export default {
       state.error = null
     },
     refused (state, { form, field, message }) {
+      // The server refused a code typed on the front page, so that page stays.
+      if (state.pending && state.joining && form === 'join') state.addressCode = null
       state.pending = false
       state.error = { form, field, message }
     },

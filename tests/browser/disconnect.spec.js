@@ -474,6 +474,55 @@ test('reloading gets the seat after a Join by code that got no answer, also befo
   await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
 })
 
+test('reloading while a Join by code waits for its answer gets the seat', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser, 'about:blank')
+  let slow = false
+  await bo.routeWebSocket('**/ws', route => {
+    const server = route.connectToServer()
+    server.onMessage(message => { if (!slow) route.send(message) })
+  })
+  await bo.goto('/')
+  const form = bo.getByRole('region', { name: 'Join a session' })
+  await form.getByLabel('Session code').fill(new URL(link).searchParams.get('code').toLowerCase())
+  await form.getByLabel('Your name').fill('Bo')
+  slow = true
+  await button(form, 'Join session').click()
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
+  await expect(form).toBeVisible()
+  await expect(bo.getByText(LOST)).toHaveCount(0)
+
+  slow = false
+  await bo.reload()
+
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+})
+
+test('a refused Join by code leaves the front page as it is after a reload', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser)
+  const front = bo.url()
+  const form = bo.getByRole('region', { name: 'Join a session' })
+  const attempts = [
+    { code: 'IIIII', problem: 'There is no session with the code IIIII.' },
+    { code: new URL(link).searchParams.get('code'), problem: 'already called Anna' }
+  ]
+  for (const { code, problem } of attempts) {
+    await form.getByLabel('Session code').fill(code)
+    await form.getByLabel('Your name').fill('Anna')
+    await button(form, 'Join session').click()
+    await expect(bo.getByRole('alert')).toContainText(problem)
+    await expect(bo).toHaveURL(front)
+  }
+
+  await bo.reload()
+
+  await expect(form.getByLabel('Session code')).toHaveValue('')
+  await expect(bo.getByRole('alert')).toBeEmpty()
+})
+
 test('a player who reopens the link after a Join that got no answer has their seat', async ({ browser }) => {
   const anna = await openPhone(browser)
   const link = await createSession(anna, 'Anna')

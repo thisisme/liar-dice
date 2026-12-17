@@ -55,6 +55,8 @@ Gaps that later first-release issues close. Change them only when the task is ab
 Accepted limitations:
 
 - Two tabs of one browser that open the same Session within the same millisecond can get equal or reversed numbers (`nextOpening` in `src/seats.js`). The older tab can then take or keep the seat. Reloading the other tab moves the seat there.
+- A tab whose connection died without the browser noticing can show old hidden dice until it checks the connection again, within about 8 seconds of the player returning to it. They must have gone on in another tab meanwhile.
+- Two tabs of one browser that join the same Session under different names at the same time can lose the first seat if the first answer is lost. A browser has one seat in a Session.
 
 ## Conventions
 
