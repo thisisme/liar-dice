@@ -38,8 +38,9 @@ function withoutHiddenDice ({ dice, faceUp, thrown, ...game }) {
 let connection = null
 // The number of the form or action that was last sent.
 let sentId = null
-// The number of this page among those this browser opened.
-const opening = nextOpening()
+// The number of this page among those this browser opened. A new one for each Join: the
+// player then wants to play here, also if they opened another page since.
+let opening = nextOpening()
 // The key this page proposes for a seat. Always the same, so that sending a Join again
 // cannot give this player a second seat.
 const proposedKey = newKey()
@@ -71,9 +72,10 @@ export default {
     // True while the server has not answered the last form. Only one form is
     // sent at a time, so each answer belongs to `form`.
     pending: false,
-    // The code this player last asked to join with, or null if the last form was another.
+    // The Join this player last sent: its code, and the keys that can give them a seat
+    // there. null if the last form was another.
     joining: null,
-    // That code, while the connection was lost before the server answered. The player may
+    // That Join, while the connection was lost before the server answered. The player may
     // have a seat there.
     lostJoin: null,
     // A refusal: { form, field, message }. field is null when it is about the whole form.
@@ -87,7 +89,7 @@ export default {
       state.form = form
       state.joining = joining
       // Before the answer comes: the player may have a seat by then, and reload.
-      if (joining) state.addressCode = joining
+      if (joining) state.addressCode = joining.code
       state.pending = true
       state.error = null
     },
@@ -150,12 +152,12 @@ export default {
   },
   actions: {
     connect ({ commit, state }) {
-      const code = () => state.session?.code ?? state.lostJoin ?? state.linkCode
+      const code = () => state.session?.code ?? state.lostJoin?.code ?? state.linkCode
       connection = openConnection({
         // Finds out what the link leads to, and gets this browser's seat back if it has one,
         // or whether a Join that got no answer gave it one.
         greeting () {
-          return code() && { type: 'open', code: code(), keys: state.lostJoin ? [proposedKey] : state.keys, opening }
+          return code() && { type: 'open', code: code(), keys: state.lostJoin?.keys ?? state.keys, opening }
         },
         onMessage (message) {
           // Only now, as the first message answers the greeting: until then, what the
@@ -172,7 +174,7 @@ export default {
             // The Join gave no seat, and the form for it is still there. Unless there is no
             // such Session, the Join may still arrive, so its key is kept.
             if (message.type === 'error') {
-              dropKey(lostJoin, proposedKey)
+              dropKey(lostJoin.code, proposedKey)
               commit('refused', { form: state.form, field: 'code', message: message.message })
             }
           } else if (message.type === 'invited') {
@@ -184,7 +186,7 @@ export default {
           } else if (message.reason === 'session-ended') {
             commit('seatless', { code: code(), error: { field: 'code', message: message.message } })
           } else if (message.type === 'error') {
-            if (state.pending && state.joining) dropKey(state.joining, proposedKey)
+            if (state.pending && state.joining) dropKey(state.joining.code, proposedKey)
             commit('refused', { form: state.form, field: FIELD_FOR_REASON[message.reason] ?? null, message: message.message })
           }
         },
@@ -205,10 +207,12 @@ export default {
       if (!canSend(store, form)) return
       if (code.trim() === '') return commit('refused', { form, field: 'code', message: 'Type the session code.' })
       if (name.trim() === '') return commit('refused', { form, field: 'name', message: 'Type a name.' })
-      // Saved before the answer comes, in case it never does.
-      const joining = code.trim().toUpperCase()
-      addKey(joining, proposedKey)
-      sendForm(store, form, { type: 'join', code, name, key: proposedKey, opening }, joining)
+      const sessionCode = code.trim().toUpperCase()
+      // Saved before the answer comes, in case it never does. With the keys that were saved
+      // before, the server gives a browser that has a seat in the Session that one.
+      const keys = addKey(sessionCode, proposedKey)
+      opening = nextOpening()
+      sendForm(store, form, { type: 'join', code, name, key: proposedKey, keys, opening }, { code: sessionCode, keys })
     },
     start (store, counters) {
       if (!canSend(store, 'start')) return

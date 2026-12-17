@@ -26,7 +26,7 @@ const newKey = () => randomBytes(16).toString('base64url')
 
 // A player as they join a Session. Only their own device knows the key, which gives
 // them their seat back on another connection. A browser numbers its pages in the order
-// they were opened: `opening` is the number of the one that has the seat.
+// they were opened or last joined: `opening` is the number of the one that has the seat.
 function newPlayer (name, device, { key = newKey(), opening }) {
   return { name, device, opening: Number.isSafeInteger(opening) ? opening : 0, key, gamesWon: 0 }
 }
@@ -35,15 +35,21 @@ function hasOnly (message, fields) {
   return Object.keys(message).every(key => fields.includes(key))
 }
 
-// `keys` are those the browser has for the Session, the latest first.
-function isOpenRequest ({ code, keys, opening }) {
-  return typeof code === 'string' && Array.isArray(keys) && keys.every(key => typeof key === 'string') && Number.isSafeInteger(opening)
+// The keys a browser has for a Session, the latest first.
+function areKeys (keys) {
+  return Array.isArray(keys) && keys.every(key => typeof key === 'string')
 }
 
-// A browser proposes the key of its seat, so that it has the key even if the answer is lost.
-function isJoinRequest ({ code, name, key, opening }) {
-  return typeof code === 'string' && typeof name === 'string' &&
-    (key === undefined || (typeof key === 'string' && KEY.test(key) && Number.isSafeInteger(opening)))
+function isOpenRequest ({ code, keys, opening }) {
+  return typeof code === 'string' && areKeys(keys) && Number.isSafeInteger(opening)
+}
+
+// A browser proposes the key of its seat, so that it has the key even if the answer is
+// lost. `keys` are those it already has.
+function isJoinRequest ({ code, name, key, keys = [], opening }) {
+  if (typeof code !== 'string' || typeof name !== 'string' || !areKeys(keys)) return false
+  if (key === undefined) return keys.length === 0
+  return typeof key === 'string' && KEY.test(key) && Number.isSafeInteger(opening)
 }
 
 // Names are already trimmed. Normalize compatibility forms such as full-width
@@ -101,6 +107,12 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     return true
   }
 
+  // The place of the player with the first of these keys that has a seat, or -1.
+  function placeWithKey ({ players }, keys) {
+    const seatKey = keys.find(key => players.some(player => player.key === key))
+    return players.findIndex(player => player.key === seatKey)
+  }
+
   // A player gets the Session as they may see it, and is told which player they are.
   function sendTo (session, you) {
     const { device, key } = session.players[you]
@@ -145,8 +157,9 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (!session) {
       return refuse(device, 'unknown-session', `There is no session with the code ${code}. Check the code and try again.`)
     }
-    // The same request again, as its answer was lost.
-    const you = session.players.findIndex(player => player.key === message.key)
+    // The same request again, as its answer was lost, or a browser that has a seat already.
+    // That player keeps the name they first joined with.
+    const you = placeWithKey(session, [message.key, ...message.keys ?? []])
     if (you !== -1) return takeSeat(device, session, you, message.opening)
     if (session.game) return refuse(device, 'game-in-progress', 'This game has already started.')
     if (session.players.length >= MAX_PLAYERS) {
@@ -169,9 +182,9 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (!session) {
       return refuse(device, 'session-ended', `Session ${code} has ended or does not exist. Start a new session, or check the code.`)
     }
-    const key = message.keys.find(key => session.players.some(player => player.key === key))
-    if (key === undefined) return device.send({ type: 'invited' })
-    takeSeat(device, session, session.players.findIndex(player => player.key === key), message.opening)
+    const you = placeWithKey(session, message.keys)
+    if (you === -1) return device.send({ type: 'invited' })
+    takeSeat(device, session, you, message.opening)
   }
 
   // Gives the device of a player who has shown the key their seat.

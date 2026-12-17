@@ -171,12 +171,59 @@ describe('coming back', () => {
     expect(await device.next()).toMatchObject({ type: 'session', you: 1, key: bo.key })
   })
 
+  test('joining again from a browser that has a seat gives that seat back, whatever the name', async () => {
+    const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+    const cleo = await server.connect()
+
+    cleo.send({ type: 'join', code, name: 'Cleo', key: 'c'.repeat(22), keys: ['n'.repeat(22), bo.key], opening: 1 })
+
+    const { session, you, key } = await cleo.next()
+    expect(session.players.map(player => player.name)).toEqual(['Anna', 'Bo'])
+    expect({ you, key }).toEqual({ you: 1, key: bo.key })
+    expect(await bo.next()).toEqual({ type: 'replaced' })
+    expect(disconnected((await anna.next('session')).session)).toEqual(['Bo'])
+    expect(disconnected((await anna.next('session')).session)).toEqual([])
+  })
+
+  test('joining again with their own name gives a player who left their seat back, also once the Game has started', async () => {
+    const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+    const join = { type: 'join', code, name: 'Bo', key: 'c'.repeat(22), keys: [bo.key], opening: 1 }
+    await disconnect(bo)
+    await anna.next('session')
+
+    const again = await server.connect()
+    again.send(join)
+    expect(await again.next()).toMatchObject({ type: 'session', you: 1, key: bo.key })
+    await anna.next('session')
+    anna.send({ type: 'start', counters: 3 })
+    await again.next('session')
+    await disconnect(again)
+
+    const third = await server.connect()
+    third.send(join)
+    expect(await third.next()).toMatchObject({ type: 'session', you: 1, key: bo.key, session: { game: { phase: 'roll' } } })
+  })
+
+  test('joining with keys that have no seat in the Session gives a new one', async () => {
+    const { server, code, devices: [anna] } = await startSession('Anna')
+    const elsewhere = await server.connect()
+    await elsewhere.create('Dilan')
+    const bo = await server.connect()
+    const join = { type: 'join', code, name: 'Anna', key: 'b'.repeat(22), keys: [elsewhere.key], opening: 1 }
+
+    bo.send(join)
+    expect(await bo.next()).toMatchObject({ type: 'error', reason: 'name-taken' })
+    bo.send({ ...join, name: 'Bo' })
+    expect(await bo.next()).toMatchObject({ type: 'session', you: 1, key: 'b'.repeat(22) })
+    expect((await anna.next('session')).session.players).toHaveLength(2)
+  })
+
   test('a malformed key is refused when joining', async () => {
     const { server, code } = await startSession('Anna')
     const device = await server.connect()
 
-    for (const message of [{ key: 5 }, { key: null }, { key: '' }, { key: 'short' }, { key: 'x'.repeat(23) }, { key: '!'.repeat(22) }, { opening: undefined }]) {
-      device.send({ type: 'join', code, name: 'Bo', key: 'b'.repeat(22), opening: 1, ...message })
+    for (const message of [{ key: 5 }, { key: null }, { key: '' }, { key: 'short' }, { key: 'x'.repeat(23) }, { key: '!'.repeat(22) }, { opening: undefined }, { keys: 5 }, { keys: null }, { keys: [5] }, { key: undefined, keys: ['b'.repeat(22)] }]) {
+      device.send({ type: 'join', code, name: 'Bo', key: 'b'.repeat(22), keys: [], opening: 1, ...message })
       expect(await device.next()).toMatchObject({ type: 'error', reason: 'bad-request' })
     }
   })

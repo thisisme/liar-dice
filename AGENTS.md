@@ -2,7 +2,7 @@
 
 ## Goal
 
-A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. Players can create and join a Session. The Host can choose starting Counters and start a Game. Every device shows the opening roll-off, play order, Counters and first Turn. Players then play Rounds: roll hidden dice, Announce, Accept (and Reroll, open or hidden) or Challenge. Players without Counters watch, the last one with Counters wins, and the Host can play again with the same Session and scoreboard. A player who disconnects keeps their seat, and gets it back by reopening the link in the same browser, unless the Host has played again in the meantime. A Session ends after an hour with nobody connected, or when the server restarts. `shared/hands.mjs` ranks Hands for both the server and the client. Keep the game rules and interface as they are unless the task asks to change them.
+A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. Players can create and join a Session. The Host can choose starting Counters and start a Game. Every device shows the opening roll-off, play order, Counters and first Turn. Players then play Rounds: roll hidden dice, Announce, Accept (and Reroll, open or hidden) or Challenge. Players without Counters watch, the last one with Counters wins, and the Host can play again with the same Session and scoreboard. A player who disconnects keeps their seat, and gets it back by reopening the link or joining by code again in the same browser, unless the Host has played again in the meantime. A Session ends after an hour with nobody connected, or when the server restarts. `shared/hands.mjs` ranks Hands for both the server and the client. Keep the game rules and interface as they are unless the task asks to change them.
 
 ## First release
 
@@ -56,7 +56,7 @@ Accepted limitations:
 
 - Two tabs of one browser that open the same Session within the same millisecond can get equal or reversed numbers (`nextOpening` in `src/seats.js`). The older tab can then take or keep the seat. Reloading the other tab moves the seat there.
 - A tab whose connection died without the browser noticing can show old hidden dice until it checks the connection again, within about 8 seconds of the player returning to it. They must have gone on in another tab meanwhile.
-- Two tabs of one browser that join the same Session under different names at the same time can lose the first seat if the first answer is lost. A browser has one seat in a Session.
+- Two tabs of one browser that join the same Session under different names at the same time can get a seat each, if neither knows of the other's Join yet. The browser then keeps only one of them. Otherwise a browser has one seat in a Session: joining again gives that seat back, with the name it was first joined with.
 
 ## Conventions
 

@@ -26,8 +26,11 @@ export function saveKeys (code, keys) {
   } catch {}
 }
 
+// Returns all keys for the Session, also if the browser did not keep this one.
 export function addKey (code, key) {
-  saveKeys(code, [key, ...savedKeys(code).filter(saved => saved !== key)])
+  const keys = [key, ...savedKeys(code).filter(saved => saved !== key)]
+  saveKeys(code, keys)
+  return keys
 }
 
 // Leaves the keys that other tabs have saved.
@@ -35,10 +38,10 @@ export function dropKey (code, key) {
   saveKeys(code, savedKeys(code).filter(saved => saved !== key))
 }
 
-// Numbers the pages of this browser in the order they are opened, so that the server can
-// leave a seat with the latest. The time tells apart tabs that open together, before
-// either sees what the other has saved, and chance does so within a millisecond. What is
-// saved keeps the order if the clock is set back.
+// Numbers the pages of this browser in the order they are opened or last joined, so that
+// the server can leave a seat with the latest. The time tells apart tabs that open
+// together, before either sees what the other has saved, and chance does so within a
+// millisecond. What is saved keeps the order if the clock is set back.
 export function nextOpening () {
   let last = 0
   try {

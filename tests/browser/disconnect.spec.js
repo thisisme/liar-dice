@@ -421,6 +421,14 @@ for (const way of ['link', 'code']) {
   }
 }
 
+// Joins by code on the front page, which is open already.
+async function joinByCode (page, link, name) {
+  const form = page.getByRole('region', { name: 'Join a session' })
+  await form.getByLabel('Session code').fill(new URL(link).searchParams.get('code').toLowerCase())
+  await form.getByLabel('Your name').fill(name)
+  await button(form, 'Join session').click()
+}
+
 // Joins by code on a page that loses the answer, and whose connection stays lost until
 // the test restores it.
 async function joinByCodeAndLoseAnswer (page, link, name) {
@@ -437,10 +445,7 @@ async function joinByCodeAndLoseAnswer (page, link, name) {
     })
   })
   await page.goto('/')
-  const form = page.getByRole('region', { name: 'Join a session' })
-  await form.getByLabel('Session code').fill(new URL(link).searchParams.get('code').toLowerCase())
-  await form.getByLabel('Your name').fill(name)
-  await button(form, 'Join session').click()
+  await joinByCode(page, link, name)
   await expect(page.getByText(LOST)).toBeVisible()
   return { restore () { down = false } }
 }
@@ -460,6 +465,20 @@ test('a Join by code that got no answer still leads to the Game after a reload, 
 
   await expect(bo.getByRole('heading', { name: 'Game in progress' })).toBeFocused()
   await expect(counters(bo).nth(1)).toContainText('Bo (you)')
+})
+
+test('a player who joins again by code and gets no answer has their seat once the page has connected again', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser)
+  await joinByCode(bo, link, 'Bo')
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+  const again = await (await closeAndOpen(bo, 'about:blank')).open()
+
+  const connection = await joinByCodeAndLoseAnswer(again, link, 'Bo')
+  connection.restore()
+
+  await expect(waitingList(again)).toHaveText(['Anna Host', 'Bo (you)'], { timeout: 20000 })
 })
 
 test('reloading gets the seat after a Join by code that got no answer, also before the page has connected again', async ({ browser }) => {
@@ -497,6 +516,51 @@ test('reloading while a Join by code waits for its answer gets the seat', async 
   await bo.reload()
 
   await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+})
+
+test('a second tab that joins the same code under another name gets the seat the browser has', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser)
+  await joinByCode(bo, link, 'Bo')
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+  const second = await bo.context().newPage()
+  await second.goto('/')
+
+  await joinByCode(second, link, 'Cleo')
+
+  await expect(waitingList(second)).toHaveText(['Anna Host', 'Bo (you)'])
+  await expect(second).toHaveURL(link)
+  await expect(bo.getByRole('alert').first()).toHaveText(MOVED)
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
+
+  await bo.reload()
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+  await expect(second.getByRole('alert').first()).toHaveText(MOVED)
+})
+
+test('a player who closes the page and joins again by code with their own name has their seat, also in the Game', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser)
+  await joinByCode(bo, link, 'Bo')
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+
+  const again = await (await closeAndOpen(bo, '/')).open()
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo Disconnected'])
+  await joinByCode(again, link, 'Bo')
+
+  await expect(waitingList(again)).toHaveText(['Anna Host', 'Bo (you)'])
+  await button(anna, 'Start game').click()
+  await expect(again.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
+
+  const third = await (await closeAndOpen(again, '/')).open()
+  await joinByCode(third, link, 'Bo')
+
+  await expect(third.getByRole('heading', { name: 'Game in progress' })).toBeFocused()
+  await expect(counters(third).nth(1)).toContainText('Bo (you)')
+  await third.reload()
+  await expect(counters(third).nth(1)).toContainText('Bo (you)')
 })
 
 test('a refused Join by code leaves the front page as it is after a reload', async ({ browser }) => {
@@ -538,13 +602,11 @@ test('a player who reopens the link after a Join that got no answer has their se
   await expect(waitingList(again)).toHaveText(['Anna Host', 'Bo (you)'])
 })
 
-test('a tab opened while a Join is on its way does not cost the player that seat', async ({ browser }) => {
-  const anna = await openPhone(browser)
-  const link = await createSession(anna, 'Anna')
-  const bo = await openPhone(browser, 'about:blank')
-  // The Join reaches the server only when the test says so, and its answer never comes.
+// Joins on a page whose Join reaches the server only when the test calls the function that
+// this resolves with. Its answer never comes.
+async function holdJoin (page, link, name) {
   let deliver
-  await bo.routeWebSocket('**/ws', route => {
+  await page.routeWebSocket('**/ws', route => {
     const server = route.connectToServer()
     route.onMessage(message => {
       if (JSON.parse(message).type === 'join') deliver = () => server.send(message)
@@ -552,10 +614,18 @@ test('a tab opened while a Join is on its way does not cost the player that seat
     })
     server.onMessage(message => { if (!deliver) route.send(message) })
   })
-  await bo.goto(link)
-  await bo.getByLabel('Your name').fill('Bo')
-  await button(bo, 'Join session').click()
+  await page.goto(link)
+  await page.getByLabel('Your name').fill(name)
+  await button(page, 'Join session').click()
   await expect.poll(() => typeof deliver).toBe('function')
+  return deliver
+}
+
+test('a tab opened while a Join is on its way does not cost the player that seat', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser, 'about:blank')
+  const deliver = await holdJoin(bo, link, 'Bo')
 
   const second = await bo.context().newPage()
   await second.goto(link)
@@ -596,19 +666,43 @@ test('a Join that got no answer leaves the seat to the tab that the player opene
   await expect(second.locator('.banner')).toHaveCount(0)
 })
 
-test('a refused Join does not cost another tab its seat', async ({ browser }) => {
+test('a refused Join does not cost the player the seat of a Join that is on its way', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const bo = await openPhone(browser, 'about:blank')
+  const deliver = await holdJoin(bo, link, 'Bo')
+  const second = await bo.context().newPage()
+  await second.goto(link)
+  await second.getByLabel('Your name').fill('Anna')
+  await button(second, 'Join session').click()
+  await expect(second.getByRole('alert')).toContainText('already called Anna')
+
+  deliver()
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
+  await bo.close()
+  await second.reload()
+
+  await expect(waitingList(second)).toHaveText(['Anna Host', 'Bo (you)'])
+})
+
+test('joining in a tab that was open before moves the seat there', async ({ browser }) => {
   const anna = await openPhone(browser)
   const link = await createSession(anna, 'Anna')
   const invite = await openPhone(browser, link)
+  const front = await invite.context().newPage()
+  await front.goto('/')
   const joined = await invite.context().newPage()
   await join(joined, link, 'Bo')
 
-  await invite.getByLabel('Your name').fill('Anna')
-  await button(invite, 'Join session').click()
-  await expect(invite.getByRole('alert')).toContainText('already called Anna')
+  await joinByCode(front, link, 'Cleo')
+  await expect(waitingList(front)).toHaveText(['Anna Host', 'Bo (you)'])
+  await expect(joined.getByRole('alert').first()).toHaveText(MOVED)
 
-  await joined.reload()
-  await expect(waitingList(joined)).toHaveText(['Anna Host', 'Bo (you)'])
+  await invite.getByLabel('Your name').fill('Dilan')
+  await button(invite, 'Join session').click()
+  await expect(waitingList(invite)).toHaveText(['Anna Host', 'Bo (you)'])
+  await expect(front.getByRole('alert').first()).toHaveText(MOVED)
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
 })
 
 test('a player whose Session ends while they are away is told, and can start another', async ({ browser, baseURL }) => {
