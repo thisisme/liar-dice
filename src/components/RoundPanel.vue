@@ -117,10 +117,11 @@ export default {
       if (this.game.phase === 'over') return this.winnerText
       return this.yourTurn ? 'Your turn' : `${this.turnName}'s turn`
     },
-    // Once you have Accepted, while there are dice you have not thrown this Turn.
+    // Once you have Accepted, while there are dice you have not thrown this Turn. There
+    // are no dice while the connection is lost and they may be another player's by now.
     canReroll () {
-      const { phase, announcement, thrown = [] } = this.game
-      return phase === 'announce' && this.yourTurn && announcement !== undefined && thrown.length < 5
+      const { phase, announcement, dice, thrown = [] } = this.game
+      return phase === 'announce' && this.yourTurn && announcement !== undefined && dice !== undefined && thrown.length < 5
     },
     hiddenDice () {
       const { dice = [], faceUp = [] } = this.game
@@ -168,6 +169,7 @@ export default {
     statusText () {
       const { phase, announcement, dice, result, rerolls } = this.game
       const next = this.yourTurn ? 'Your turn.' : `${this.turnName}'s turn.`
+      if (phase === 'announce' && this.yourTurn && !dice) return ''
       if (phase === 'roll' || phase === 'over') {
         const outcome = result ? `${this.challengeText} ${this.shownText} ${this.lossText} ${this.outText && `${this.outText} `}` : ''
         if (phase === 'over') return `${outcome}${this.winnerText}.`

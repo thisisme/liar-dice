@@ -45,7 +45,7 @@ export const openDice = page => page.getByRole('group', { name: 'Open dice' }).g
 // The dice of a player who can Reroll, as checkboxes.
 export const yourDice = page => page.getByRole('group', { name: 'Your dice' }).getByRole('checkbox')
 export const revealedDice = page => page.getByRole('group', { name: 'Revealed dice' }).getByRole('img')
-export const readOut = page => page.getByRole('status')
+export const readOut = page => page.getByRole('main').getByRole('status')
 export const button = (page, name) => page.getByRole('button', { name, exact: true })
 export const turnHeading = page => page.getByRole('heading', { level: 2 }).first()
 export const counters = page => page.getByRole('list', { name: 'Play order' }).getByRole('listitem')

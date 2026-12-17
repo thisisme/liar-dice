@@ -119,8 +119,64 @@ describe('coming back', () => {
     const { server, code } = await startSession('Anna')
     const device = await server.connect()
 
-    for (const message of [{ code: 5 }, { key: 5 }, { key: null }, { opening: 'x' }, { opening: 1.5 }, { opening: undefined }]) {
-      device.send({ type: 'open', code, opening: 1, ...message })
+    for (const message of [{ code: 5 }, { keys: 5 }, { keys: null }, { keys: undefined }, { keys: [5] }, { opening: 'x' }, { opening: 1.5 }, { opening: undefined }]) {
+      device.send({ type: 'open', code, keys: [], opening: 1, ...message })
+      expect(await device.next()).toMatchObject({ type: 'error', reason: 'bad-request' })
+    }
+  })
+
+  test('a player whose Join was never answered has a seat all the same, with the key they proposed', async () => {
+    const { server, code, devices: [anna] } = await startSession('Anna')
+    const key = 'b'.repeat(22)
+    const bo = await server.connect()
+    bo.freeze()
+    bo.send({ type: 'join', code, name: 'Bo', key, opening: 1 })
+    expect((await anna.next('session')).session.players).toHaveLength(2)
+
+    expect(await (await server.connect()).open(code, key, 1)).toMatchObject({ type: 'session', you: 1, key })
+  })
+
+  test('joining again with the same key gives the same seat, also once the Game has started', async () => {
+    const { server, code, devices: [anna] } = await startSession('Anna')
+    const join = { type: 'join', code, name: 'Bo', key: 'b'.repeat(22), opening: 1 }
+    const bo = await server.connect()
+    bo.send(join)
+    expect(await bo.next()).toMatchObject({ type: 'session', you: 1 })
+    await anna.next('session')
+    await disconnect(bo)
+    await anna.next('session')
+
+    const again = await server.connect()
+    again.send(join)
+    const { session, you } = await again.next()
+    expect(you).toBe(1)
+    expect(session.players.map(player => player.name)).toEqual(['Anna', 'Bo'])
+    await anna.next('session')
+    anna.send({ type: 'start', counters: 3 })
+    await anna.next('session')
+    await again.next('session')
+    await disconnect(again)
+
+    const third = await server.connect()
+    third.send(join)
+    expect(await third.next()).toMatchObject({ type: 'session', you: 1, session: { game: { phase: 'roll' } } })
+  })
+
+  test('a browser with several keys for a Session gets the seat of the first that has one', async () => {
+    const { server, code, devices: [anna, bo] } = await startSession('Anna', 'Bo')
+    const device = await server.connect()
+
+    device.send({ type: 'open', code, keys: ['n'.repeat(22), bo.key, anna.key], opening: 1 })
+
+    expect(await device.next()).toMatchObject({ type: 'session', you: 1, key: bo.key })
+  })
+
+  test('a malformed key is refused when joining', async () => {
+    const { server, code } = await startSession('Anna')
+    const device = await server.connect()
+
+    for (const message of [{ key: 5 }, { key: null }, { key: '' }, { key: 'short' }, { key: 'x'.repeat(23) }, { key: '!'.repeat(22) }, { opening: undefined }]) {
+      device.send({ type: 'join', code, name: 'Bo', key: 'b'.repeat(22), opening: 1, ...message })
       expect(await device.next()).toMatchObject({ type: 'error', reason: 'bad-request' })
     }
   })
@@ -151,7 +207,7 @@ describe('coming back', () => {
     await second.next('session')
 
     // Anna is the Host again by now, so the old device could do harm if it were heard.
-    anna.send({ type: 'open', code, key: anna.key, opening: 1000000 })
+    anna.send({ type: 'open', code, keys: [anna.key], opening: 1000000 })
     anna.send({ type: 'start', counters: 3 })
     await server.hasRead(anna)
 
@@ -193,7 +249,7 @@ describe('coming back', () => {
     expect(await bo.next('session')).not.toHaveProperty('answers')
 
     const boAgain = await server.connect()
-    boAgain.send({ type: 'open', code, key: bo.key, opening: 1000000, id: 8 })
+    boAgain.send({ type: 'open', code, keys: [bo.key], opening: 1000000, id: 8 })
     expect(await boAgain.next()).toMatchObject({ type: 'session', answers: 8 })
   })
 

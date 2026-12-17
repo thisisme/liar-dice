@@ -3,10 +3,10 @@
   <p v-if="offline === 'lost'" class="banner" role="alert">
     The connection to the game was lost. Connecting again…
   </p>
-  <p v-else-if="offline === 'replaced'" class="banner" role="alert">
-    You opened this session in another tab or window. Reload this page to play here instead.
-  </p>
-  <GameScreen v-if="gameStarted" />
+  <!-- Always present, so that it is read out when the banner goes -->
+  <p class="visually-hidden" role="status">{{ connectionStatus }}</p>
+  <SeatElsewhere v-if="offline === 'replaced'" />
+  <GameScreen v-else-if="gameStarted" />
   <WaitingList v-else-if="joined" />
   <FrontPage v-else />
 </template>
@@ -14,11 +14,15 @@
 <script>
 import FrontPage from './components/FrontPage.vue'
 import GameScreen from './components/GameScreen.vue'
+import SeatElsewhere from './components/SeatElsewhere.vue'
 import WaitingList from './components/WaitingList.vue'
 
 export default {
   name: 'app',
-  components: { FrontPage, GameScreen, WaitingList },
+  components: { FrontPage, GameScreen, SeatElsewhere, WaitingList },
+  data () {
+    return { connectionStatus: '' }
+  },
   computed: {
     joined () {
       return this.$store.state.session.session !== null
@@ -42,6 +46,9 @@ export default {
       handler (title) {
         document.title = title
       }
+    },
+    offline (offline, before) {
+      this.connectionStatus = before === 'lost' && !offline ? 'You are connected again.' : ''
     }
   },
   created () {

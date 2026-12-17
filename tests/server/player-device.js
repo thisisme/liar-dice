@@ -104,7 +104,7 @@ export function connectDevice (url, options) {
     // Opens the link of a Session, with the key of a seat if this browser has one.
     // Resolves with the answer. `opening` is the number of the page, a new one by default.
     open (code, key, opening = ++openings) {
-      device.send({ type: 'open', code, key, opening })
+      device.send({ type: 'open', code, keys: key === undefined ? [] : [key], opening })
       return device.next()
     },
     // Resolves with the close code once the connection has closed.
