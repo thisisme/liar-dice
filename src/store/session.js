@@ -1,5 +1,5 @@
 import { openConnection } from '../connection.js'
-import { addKey, dropKey, newKey, nextOpening, savedKeys, saveKeys } from '../seats.js'
+import { addKey, canKeepSeats, dropKey, newKey, nextOpening, savedKeys, saveKeys } from '../seats.js'
 
 // Which field a refusal from the server is about.
 const FIELD_FOR_REASON = {
@@ -76,6 +76,9 @@ export default {
     // What gets this device its seat back, the latest first. Read once: a key that another
     // tab saves later is for a seat of that tab.
     keys: savedKeys(codeFromLink()),
+    // False if this browser cannot keep the key of a seat. The player can still join, but
+    // closing or reloading the page then loses the seat.
+    keepsSeats: canKeepSeats(),
     // The form that was last sent, so a refusal is shown next to it.
     form: null,
     // True while the server has not answered the last form. Only one form is

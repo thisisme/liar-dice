@@ -2,6 +2,19 @@
 // the seat back. A browser can refuse to keep anything: then a seat lasts as long as the page.
 const itemFor = code => `liars-dice-seat-${code}`
 
+// Whether this browser lets the page keep anything, and so the key of a seat. It may refuse
+// to let the page look, or only to save: when a player blocks site data, in some private
+// windows, or when the storage is full.
+export function canKeepSeats () {
+  try {
+    localStorage.setItem('liars-dice-check', '1')
+    localStorage.removeItem('liars-dice-check')
+    return true
+  } catch {
+    return false
+  }
+}
+
 // 16 random bytes as base64url, which nobody can guess.
 export function newKey () {
   const bytes = crypto.getRandomValues(new Uint8Array(16))

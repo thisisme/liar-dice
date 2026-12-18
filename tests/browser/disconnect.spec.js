@@ -836,17 +836,60 @@ test('a player whose Session ends while they are away is told, and can start ano
   await expect(waitingList(bo)).toHaveText(['Bo (you) Host'])
 })
 
-test('a link still opens a Session when the browser keeps nothing', async ({ browser }) => {
-  const anna = await openPhone(browser)
-  const link = await createSession(anna, 'Anna')
-  const bo = await openPhone(browser, 'about:blank')
-  await bo.addInitScript(() => {
+const KEEPS_NOTHING = [
+  // As Chrome and Firefox do when a player blocks site data.
+  ['refuses all site storage', () => {
     Object.defineProperty(window, 'localStorage', { get () { throw new DOMException('Blocked', 'SecurityError') } })
+  }],
+  // As a browser does whose storage is full, or a private window that keeps nothing.
+  ['refuses to save anything', () => {
+    Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError') }
+  }]
+]
+const CANNOT_KEEP_PLACE = 'This browser does not let the game keep your place.'
+const BEFORE_JOINING = `${CANNOT_KEEP_PLACE} If you join here and the page is closed or reloaded, as a phone can do ` +
+  'when it is locked, you cannot get back into the game. To keep your place, allow this site to store data in the ' +
+  'browser settings and reload this page, or use another browser.'
+const ON_THE_WAITING_LIST = `${CANNOT_KEEP_PLACE} Keep this page open until the game ends: if it is closed or ` +
+  'reloaded, as a phone can do when it is locked, you cannot get back in.'
+
+for (const [browserDoes, keepNothing] of KEEPS_NOTHING) {
+  test(`a player whose browser ${browserDoes} is told before joining and on the waiting list, and can still join`, async ({ browser }) => {
+    const anna = await openPhone(browser)
+    const link = await createSession(anna, 'Anna')
+    await expect(anna.getByText(CANNOT_KEEP_PLACE)).toHaveCount(0)
+    const bo = await openPhone(browser, 'about:blank')
+    await bo.addInitScript(keepNothing)
+
+    await bo.goto('/')
+    await expect(bo.getByText(BEFORE_JOINING, { exact: true })).toBeVisible()
+    await expect(button(bo, 'Create session')).toHaveAccessibleDescription(BEFORE_JOINING)
+    await expect(button(bo, 'Join session')).toHaveAccessibleDescription(BEFORE_JOINING)
+    await expectEveryScreenGood(bo)
+
+    await bo.goto(link)
+    await expect(bo.getByText(BEFORE_JOINING, { exact: true })).toBeVisible()
+    await expect(button(bo, 'Join session')).toHaveAccessibleDescription(BEFORE_JOINING)
+    await expectEveryScreenGood(bo)
+    await bo.getByLabel('Your name').fill('Bo')
+    await button(bo, 'Join session').click()
+
+    await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
+    await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+    await expect(bo.getByText(ON_THE_WAITING_LIST, { exact: true })).toBeVisible()
+    await expectEveryScreenGood(bo)
+    await expect(anna.getByText(CANNOT_KEEP_PLACE)).toHaveCount(0)
   })
+}
 
-  await join(bo, link, 'Bo')
+test('a Host whose browser keeps nothing is told on the waiting list too, on a screen 320 CSS pixels wide', async ({ browser }) => {
+  const anna = await openPhone(browser, 'about:blank', { viewport: { width: 320, height: 640 } })
+  await anna.addInitScript(KEEPS_NOTHING[0][1])
 
-  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
+  await createSession(anna, 'W'.repeat(20))
+
+  await expect(anna.getByText(ON_THE_WAITING_LIST, { exact: true })).toBeVisible()
+  await expectEveryScreenGood(anna)
 })
 
 test('the marks for disconnected players fit long names on a screen 320 CSS pixels wide', async ({ browser, baseURL }) => {
