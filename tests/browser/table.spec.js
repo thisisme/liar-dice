@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test'
 import { test } from './phones.js'
 import {
-  button, counters, expectEveryScreenGood, openDice, PAIR_OF_TENS, startGame, stopServer, turnHeading, yourDice
+  button, counters, expectDice, expectEveryScreenGood, openDice, PAIR_OF_TENS, startGame, stopServer, turnHeading, yourDice
 } from './game-table.js'
 
 test.afterEach(stopServer)
@@ -43,6 +43,9 @@ test('with eight players, a narrow phone shows names, Counters, Turn, Announceme
     await expectWithinScreen(page.getByText(`${NAMES[0]} announced Highest single number, Nine.`, { exact: true }))
   }
   await expect(counters(anna).nth(1)).toContainText('Current turn')
+  // Bo threw the first Ten again, as an Open roll, and got an Ace.
+  await expectDice(yourDice(bo), ['Die 1: Ace Face up Thrown', 'Die 2: Ten', 'Die 3: Jack', 'Die 4: King', 'Die 5: Ace'])
+  for (const page of [anna, ...onlookers]) await expectDice(openDice(page), ['Ace'])
   const rerollTray = bo.getByRole('group', { name: 'Your dice' })
   await expect(rerollTray.locator('img')).toHaveCount(5)
   await expectWithinScreen(rerollTray.locator('img'))

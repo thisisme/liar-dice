@@ -4,7 +4,23 @@ The screens are one late-night bar table, as the [first-release document](first-
 
 ## Rules for changing it
 
-- Readability wins where it conflicts with the theme. Every text and control colour in `src/App.vue` meets WCAG 2.2 AA on the lightest part of the wood, which is about `#49301c` under the lamp. axe-core cannot measure contrast on a background image, so check new colour pairs by hand against that colour.
+- Readability wins where it conflicts with the theme. Every text and control colour in `src/App.vue` meets WCAG 2.2 AA against the background it sits on. Where that is the wood, check against its lightest part, about `#49301c` under the lamp. axe-core cannot measure contrast on a background image, so check new colour pairs by hand. The pairs as built:
+
+  | Foreground | Background | Ratio |
+  | --- | --- | --- |
+  | Text `#f3e6c8` | Wood `#49301c` | 9.85 |
+  | Brass text and headings `#ebcd82` | Wood `#49301c` | 7.89 |
+  | Text, and brass marks | Current-turn row `#5d4224` | 7.47, 5.99 |
+  | Refusals `#ffb3a3` | Wood `#49301c` | 7.10 |
+  | Ink `#1e1208` | Brass button and code plate `#d6ad55` | 8.70 |
+  | Disabled button text `#f3eadb` | `#6d604e` | 5.13 |
+  | Ink `#1e1208`, invalid border and banner `#8a1611` | Ivory paper `#f6ecd6` | 15.62, 8.12 |
+  | Chalk `#f1efe6` | Chalkboard `#222927` | 12.89 |
+  | Text | Leather tray `#4c2319`, chosen die `#623923` | 10.86, 7.97 |
+  | Focus ring `#fff3d1` | Wood, leather | 11.02, 12.16 |
+  | Button edge `#d6ad55`, ivory field `#f6ecd6` | Wood `#49301c` | 5.79, 10.38 |
+  | Chosen die border `#d6ad55` | Leather tray `#4c2319` | 6.38 |
+
 - No ordinary app cards, gradient buttons or glows. A part of a screen is a thing on the table (tray, plate, paper, chalkboard) or text on the wood. Brass inlay lines separate sections.
 - Pictures are decoration, with empty `alt`: the text next to them says the same. A die shown on its own is the exception and carries its face name as `alt`. A die the player can choose to Reroll keeps empty `alt`, as its checkbox label names the face.
 - Nothing may need sideways scrolling with eight players on a 375px wide screen (`tests/browser/table.spec.js`).
