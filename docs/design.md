@@ -6,7 +6,7 @@ The screens are one late-night bar table, as the [first-release document](first-
 
 - Readability wins where it conflicts with the theme. Every text and control colour in `src/App.vue` meets WCAG 2.2 AA on the lightest part of the wood, which is about `#49301c` under the lamp. axe-core cannot measure contrast on a background image, so check new colour pairs by hand against that colour.
 - No ordinary app cards, gradient buttons or glows. A part of a screen is a thing on the table (tray, plate, paper, chalkboard) or text on the wood. Brass inlay lines separate sections.
-- Pictures are decoration: the text next to them says the same. Dice are the exception, and carry their face name as `alt`.
+- Pictures are decoration, with empty `alt`: the text next to them says the same. A die shown on its own is the exception and carries its face name as `alt`. A die the player can choose to Reroll keeps empty `alt`, as its checkbox label names the face.
 - Nothing may need sideways scrolling with eight players on a 375px wide screen (`tests/browser/table.spec.js`).
 
 ## Artwork

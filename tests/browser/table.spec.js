@@ -43,6 +43,9 @@ test('with eight players, a narrow phone shows names, Counters, Turn, Announceme
     await expectWithinScreen(page.getByText(`${NAMES[0]} announced Highest single number, Nine.`, { exact: true }))
   }
   await expect(counters(anna).nth(1)).toContainText('Current turn')
+  const rerollTray = bo.getByRole('group', { name: 'Your dice' })
+  await expect(rerollTray.locator('img')).toHaveCount(5)
+  await expectWithinScreen(rerollTray.locator('img'))
   await expectWithinScreen(yourDice(bo))
   for (const page of [anna, ...onlookers]) await expectWithinScreen(openDice(page))
   await expectEveryScreenGood(...phones)
