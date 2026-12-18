@@ -20,11 +20,13 @@ export async function join (page, link, name) {
 }
 
 // Phones in the Session that Anna, the Host, created. Each throw after the roll-off of its
-// first Game comes from `throws`. Everything each phone receives is kept.
-export async function openSession (browser, baseURL, throws, { names = ['Anna', 'Bo'], ...phone } = {}) {
+// first Game comes from `throws`. Everything each phone receives is kept. `init` runs in
+// each page before the game's own scripts.
+export async function openSession (browser, baseURL, throws, { names = ['Anna', 'Bo'], init, ...phone } = {}) {
   server = await serveWithDice(baseURL, [...names.map((_, player) => player === 0 ? FIVE_ACES : FIVE_NINES), ...throws])
   const phones = await Promise.all(names.map(() => openPhone(browser, 'about:blank', phone)))
   for (const page of phones) {
+    if (init) await page.addInitScript(init)
     page.received = []
     page.on('websocket', socket => socket.on('framereceived', ({ payload }) => page.received.push(JSON.parse(payload))))
   }

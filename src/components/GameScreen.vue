@@ -1,7 +1,11 @@
 <template>
   <main>
     <h1 ref="heading" tabindex="-1">{{ over ? 'Game over' : 'Game in progress' }}</h1>
+    <p class="mute">
+      <label><input v-model="muted" type="checkbox"> Mute sounds</label>
+    </p>
     <RoundPanel />
+    <TableMoment v-if="moment" :key="moment.id" :moments="moment.moments" @done="moment = null" />
     <ScoreBoard v-if="over" />
 
     <h2 id="play-order-heading">Play order</h2>
@@ -41,10 +45,20 @@ import CounterStack from './CounterStack.vue'
 import DiceRow from './DiceRow.vue'
 import RoundPanel from './RoundPanel.vue'
 import ScoreBoard from './ScoreBoard.vue'
+import TableMoment from './TableMoment.vue'
+import { isMuted, playSound, setMuted } from '../sound.js'
+import { momentsBetween } from '../table-moments.js'
 
 export default {
   name: 'GameScreen',
-  components: { CounterStack, DiceRow, RoundPanel, ScoreBoard },
+  components: { CounterStack, DiceRow, RoundPanel, ScoreBoard, TableMoment },
+  data () {
+    return {
+      muted: isMuted(),
+      // The moments that are playing, as { moments, id }: a new id plays them from the start.
+      moment: null
+    }
+  },
   computed: {
     game () {
       return this.$store.state.session.session.game
@@ -59,6 +73,18 @@ export default {
       return this.$store.state.session.you
     }
   },
+  watch: {
+    muted (muted) {
+      setMuted(muted)
+    },
+    game (game, before) {
+      // There is no Game once the Host plays again.
+      const moments = game ? momentsBetween(before, game) : []
+      if (!moments.length) return
+      this.moment = { moments, id: (this.moment?.id ?? 0) + 1 }
+      for (const { name } of moments) playSound(name)
+    }
+  },
   mounted () {
     this.$refs.heading.focus()
   }
@@ -66,6 +92,25 @@ export default {
 </script>
 
 <style scoped>
+.mute {
+  margin: -0.5rem 0 0;
+}
+
+.mute label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.mute input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--brass);
+}
+
 /* The player whose Turn it is sits under the lamp. The text says so too. */
 .seats li {
   padding-inline-start: 0.5rem;

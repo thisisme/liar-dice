@@ -16,6 +16,7 @@ import FrontPage from './components/FrontPage.vue'
 import GameScreen from './components/GameScreen.vue'
 import SeatElsewhere from './components/SeatElsewhere.vue'
 import WaitingList from './components/WaitingList.vue'
+import { listenForPlayer } from './sound.js'
 
 export default {
   name: 'app',
@@ -58,6 +59,7 @@ export default {
     }
   },
   created () {
+    listenForPlayer()
     this.$store.dispatch('session/connect')
   }
 }

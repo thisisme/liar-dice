@@ -47,7 +47,9 @@ test('a player who is out watches, and every screen names the winner', async ({ 
 
   await button(bo, 'Roll the dice').click()
   await expectDice(hiddenDice(bo), Array(5).fill('Ace'))
-  await expect(anna.getByText('Bo is choosing a hand to announce.', { exact: true })).toBeVisible()
+  // The same text is also read out.
+  const shown = anna.getByText('Bo rolled the dice and is choosing a hand to announce.', { exact: true })
+  await expect(shown.and(anna.locator(':not([role="status"])'))).toBeVisible()
   await expect(anna.getByText(watching, { exact: true })).toBeVisible()
   await expect(hiddenDice(anna)).toHaveCount(0)
   await expect(anna.getByRole('button')).toHaveCount(0)
