@@ -59,6 +59,12 @@ Accepted limitations. Change them only when the task is about them.
 - Two tabs of one browser that join the same Session under different names at the same time can get a seat each, if neither knows of the other's Join yet. The browser then keeps only one of them. Otherwise a browser has one seat in a Session: joining again gives that seat back, with the name it was first joined with.
 - A browser that blocks site storage, or cannot save to it, cannot keep the key of a seat. Its player is told so before joining, with what to do about it, and on the waiting list, and can still join and play. Closing or reloading the page then loses the seat, and a Game waits for them on their Turn until the Host removes them.
 - A removed player whose browser has not yet heard of the removal can join again by code. If that Join is lost on the way to the server, the page cannot tell it from a Join sent before the removal, so it does not send it again: it says that they no longer have a place, and they choose Join again (`invite` in `server/sessions.mjs`).
+- A Join that was lost or held up can give a removed player a new seat in the waiting list that they did not ask for again, in three ways:
+  - Three tabs of one browser: tab A's Join is lost. Tab B joins with the same name, gets a new seat and closes, and the Host removes it. Tab C then opens the link, is told of the removal and forgets tab B's key. When tab A connects again, it no longer has a key that was taken away, so it sends its Join again and gets a seat.
+  - A Join by code that has the key of the player's seat is held up on a connection the browser has given up, while the browser gets the seat back on a new connection. The player leaves and the Host removes them. The held-up Join then arrives and gets a new seat, which the server shows as connected until it closes that connection, within about 30 seconds.
+  - A removed player joins again on purpose and that Join is held up. Their page connects again, is told of the removal and forgets the key of that Join. When the Join arrives, the seat it gets cannot be opened from that browser, which shows the empty Join form, and joining with that name is refused because it is taken.
+
+  The Host recovers by removing the extra seat once it shows as disconnected. The player can then join again with that name. A tab that has the seat and stays open keeps it, as for any player who joined.
 
 ## Conventions
 

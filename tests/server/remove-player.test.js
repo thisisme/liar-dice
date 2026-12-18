@@ -246,6 +246,35 @@ describe('the key of a seat that was taken away', () => {
     expect((await cleo.next()).session.players.map(player => player.name)).toEqual(['Anna', 'Cleo'])
   })
 
+  // Accepted limitations in AGENTS.md: a Join that was lost or held up can still give a
+  // removed player a seat that their page does not know about. The Host recovers.
+  test.each([
+    ['a tab whose Join was lost sends it again', () => ({ key: 'p'.repeat(22), keys: ['p'.repeat(22)] })],
+    ['a Join with the key of the seat arrives late', key => ({ key: 'p'.repeat(22), keys: ['p'.repeat(22), key] })],
+    ['a Join on purpose arrives late', key => ({ key: 'r'.repeat(22), keys: ['r'.repeat(22), key] })]
+  ])('when %s, the Host removes the extra seat once it is disconnected, and the player joins again', async (_, keysOf) => {
+    const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
+    await playAgain(table)
+    const key = await table.leave('Bo')
+    await table.act('Anna', remove('Bo'))
+    const extra = await table.server.connect()
+    extra.send({ type: 'join', code: table.code, name: 'Bo', ...keysOf(key), opening: 3000000 })
+    expect(names((await extra.next()).session)).toEqual(['Anna', 'Bo'])
+    await table.phones.Anna.next('session')
+    // The page of the player has forgotten that seat, and cannot join as Bo while it is there.
+    const bo = await table.server.connect()
+    const again = { type: 'join', code: table.code, name: 'Bo', key: 's'.repeat(22), keys: ['s'.repeat(22)], opening: 4000000 }
+    bo.send(again)
+    expect(await bo.next()).toMatchObject({ type: 'error', reason: 'name-taken' })
+    table.phones.Bo = extra
+    expect(await table.refused('Anna', remove('Bo'))).toBe('player-connected')
+
+    await table.leave('Bo')
+    expect(names((await table.act('Anna', remove('Bo'))).Anna)).toEqual(['Anna'])
+    bo.send(again)
+    expect(await bo.next()).toMatchObject({ type: 'session', you: 1, key: 's'.repeat(22) })
+  })
+
   test('gives no seat after "Play again" left the player out', async () => {
     const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
     await table.act('Anna', roll)
