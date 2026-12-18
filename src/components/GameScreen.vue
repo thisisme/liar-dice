@@ -6,7 +6,12 @@
     <p class="mute">
       <label><input v-model="muted" type="checkbox"> Mute sounds</label>
     </p>
-    <TableMoment v-if="moment" :key="moment.id" :moments="moment.moments" @done="moment = null" />
+    <TableMoment
+      v-for="{ moments, id } in playing"
+      :key="id"
+      :moments="moments"
+      @done="playing = playing.filter(other => other.id !== id)"
+    />
     <ScoreBoard v-if="over" />
 
     <h2 id="play-order-heading">Play order</h2>
@@ -56,8 +61,10 @@ export default {
   data () {
     return {
       muted: isMuted(),
-      // The moments that are playing, as { moments, id }: a new id plays them from the start.
-      moment: null
+      // The moments that are playing, as { moments, id }, each until it is done: the next
+      // throw can come before a Challenge has shown its Counter drop.
+      playing: [],
+      played: 0
     }
   },
   computed: {
@@ -82,7 +89,8 @@ export default {
       // There is no Game once the Host plays again.
       const moments = game && before ? momentsBetween(before, game) : []
       if (!moments.length) return
-      this.moment = { moments, id: (this.moment?.id ?? 0) + 1 }
+      this.played++
+      this.playing = [...this.playing, { moments, id: this.played }]
       for (const { name } of moments) playSound(name)
     }
   },

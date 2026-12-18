@@ -39,7 +39,8 @@ function wake () {
     volume = context.createGain()
     volume.gain.value = muted ? 0 : 1
     volume.connect(context.destination)
-    noise = context.createBuffer(1, context.sampleRate, context.sampleRate)
+    // Two seconds: the longest burst, 1.35 s, fits from any start in its first half second.
+    noise = context.createBuffer(1, 2 * context.sampleRate, context.sampleRate)
     const samples = noise.getChannelData(0)
     for (let index = 0; index < samples.length; index++) samples[index] = Math.random() * 2 - 1
   }

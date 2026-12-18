@@ -120,4 +120,11 @@ test('play goes on while a moment shows', async ({ browser, baseURL }) => {
   await expect(moment(bo, 'cup-lift')).toHaveCount(1)
   await button(bo, 'Roll the dice').click({ timeout: 1000 })
   await expect(bo.getByLabel('Hand', { exact: true })).toBeVisible()
+
+  // The next throw does not cut short the Challenge: its Counter still drops.
+  for (const page of [anna, bo]) {
+    await expect(moment(page, 'cup-slam')).toHaveCount(1)
+    await expect.poll(() => moment(page, 'counter-drop').evaluate(counter => Number(getComputedStyle(counter).opacity)))
+      .toBeGreaterThan(0)
+  }
 })
