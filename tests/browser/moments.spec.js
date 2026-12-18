@@ -115,6 +115,8 @@ test('play goes on while a moment shows', async ({ browser, baseURL }) => {
   const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS, PAIR_OF_TENS])
   await button(anna, 'Roll the dice').click()
   await button(anna, 'Announce').click()
+  // So that the only moments below are those of the Challenge and the next throw.
+  for (const page of [anna, bo]) await expect(moment(page, 'cup-slam')).toHaveCount(0)
   await button(bo, 'Challenge').click()
 
   await expect(moment(bo, 'cup-lift')).toHaveCount(1)
@@ -123,7 +125,6 @@ test('play goes on while a moment shows', async ({ browser, baseURL }) => {
 
   // The next throw does not cut short the Challenge: its Counter still drops.
   for (const page of [anna, bo]) {
-    await expect(moment(page, 'cup-slam')).toHaveCount(1)
     await expect.poll(() => moment(page, 'counter-drop').evaluate(counter => Number(getComputedStyle(counter).opacity)))
       .toBeGreaterThan(0)
   }
