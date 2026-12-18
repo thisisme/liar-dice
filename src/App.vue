@@ -63,11 +63,13 @@ export default {
 }
 </script>
 
-<style lang="scss">
-$text: #1b1b1b;
-$background: #f7f5f0;
-$accent: #1f4e8c;
-$error: #a4161a;
+<style>
+:root {
+  --text: #1b1b1b;
+  --background: #f7f5f0;
+  --accent: #1f4e8c;
+  --error: #a4161a;
+}
 
 *,
 *::before,
@@ -77,12 +79,12 @@ $error: #a4161a;
 
 body {
   margin: 0;
-  background: $background;
-  color: $text;
+  background: var(--background);
+  color: var(--text);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 1rem;
   line-height: 1.5;
-  // Names and codes come from players: let any of them wrap on a narrow screen.
+  /* Names and codes come from players: let any of them wrap on a narrow screen. */
   overflow-wrap: anywhere;
 }
 
@@ -108,46 +110,46 @@ section + section {
 }
 
 a {
-  color: $accent;
+  color: var(--accent);
 }
 
 :focus-visible {
-  outline: 3px solid $accent;
+  outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 
-// Headings take focus only so a new screen is read from the top; they are not controls.
+/* Headings take focus only so a new screen is read from the top; they are not controls. */
 [tabindex='-1']:focus {
   outline: none;
 }
 
 .field {
   margin-bottom: 1rem;
+}
 
-  label {
-    display: block;
-    font-weight: 600;
-  }
+.field label {
+  display: block;
+  font-weight: 600;
+}
 
-  input,
-  select {
-    min-height: 2.75rem;
-    padding: 0.5rem;
-    border: 2px solid #595959;
-    border-radius: 0.25rem;
-    background: #fff;
-    color: $text;
-    // 16px or more stops iOS Safari zooming into the field
-    font: inherit;
-  }
+.field input,
+.field select {
+  min-height: 2.75rem;
+  padding: 0.5rem;
+  border: 2px solid #595959;
+  border-radius: 0.25rem;
+  background: #fff;
+  color: var(--text);
+  /* 16px or more stops iOS Safari zooming into the field */
+  font: inherit;
+}
 
-  input {
-    width: 100%;
-  }
+.field input {
+  width: 100%;
+}
 
-  [aria-invalid='true'] {
-    border-color: $error;
-  }
+.field [aria-invalid='true'] {
+  border-color: var(--error);
 }
 
 .code-input {
@@ -158,7 +160,7 @@ a {
 .field-error,
 .form-error {
   margin: 0.25rem 0 0;
-  color: $error;
+  color: var(--error);
   font-weight: 600;
 }
 
@@ -171,7 +173,7 @@ button {
   padding: 0.5rem 1.25rem;
   border: none;
   border-radius: 0.25rem;
-  background: $accent;
+  background: var(--accent);
   color: #fff;
   font: inherit;
   font-weight: 600;
@@ -208,10 +210,10 @@ button:disabled {
 .banner {
   margin: 0 0 1rem;
   padding: 0.75rem;
-  border: 2px solid $error;
+  border: 2px solid var(--error);
   border-radius: 0.25rem;
   background: #fff;
-  color: $error;
+  color: var(--error);
   font-weight: 600;
 }
 
