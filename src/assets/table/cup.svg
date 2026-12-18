@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 140">
+  <!-- A worn leather dice cup, mouth down on the table, drawn for Liar's Dice. Light falls from the top left. -->
+  <defs>
+    <linearGradient id="leather" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3d170d"/>
+      <stop offset="0.28" stop-color="#7d3b20"/>
+      <stop offset="0.55" stop-color="#5a2614"/>
+      <stop offset="1" stop-color="#220c06"/>
+    </linearGradient>
+    <linearGradient id="base" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8a4627"/>
+      <stop offset="1" stop-color="#43190c"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="68" cy="126" rx="50" ry="9" fill="#0d0603" opacity="0.5"/>
+  <path d="M27 28L17 116a43 10 0 0 0 86 0L93 28z" fill="url(#leather)"/>
+  <path d="M17 116a43 10 0 0 0 86 0l-1.2-11a42 9.5 0 0 1-83.6 0z" fill="#1c0904" opacity="0.45"/>
+  <path d="M20 109a41 9 0 0 0 80 0" fill="none" stroke="#c99a68" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.85"/>
+  <path d="M26.5 41a34 8 0 0 0 67 0" fill="none" stroke="#c99a68" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.85"/>
+  <path d="M71 37l4 85" stroke="#1c0904" stroke-width="2" opacity="0.7"/>
+  <path d="M68 42l3.4 74M74.5 42l3.6 74" fill="none" stroke="#c99a68" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.6"/>
+  <path d="M36 52c-2 18-3 34-4 50M44 60c-1 6-1 12-2 18" fill="none" stroke="#b7724a" stroke-width="2.2" stroke-linecap="round" opacity="0.35"/>
+  <ellipse cx="60" cy="28" rx="33" ry="8" fill="url(#base)"/>
+  <ellipse cx="60" cy="28" rx="27" ry="5.5" fill="none" stroke="#c99a68" stroke-width="1.4" stroke-dasharray="3.5 3" opacity="0.8"/>
+</svg>

@@ -148,13 +148,3 @@ export default {
   }
 }
 </script>
-
-<style scoped>
-.mark {
-  margin-inline-start: 0.25em;
-  padding-inline: 0.3em;
-  border: 1px solid currentColor;
-  border-radius: 0.25em;
-  font-size: 0.875em;
-}
-</style>

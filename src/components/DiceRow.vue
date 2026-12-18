@@ -27,7 +27,7 @@ export default {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.25rem;
-  max-width: 13rem;
+  max-width: 15rem;
   margin-block: 0.25rem;
 }
 </style>
