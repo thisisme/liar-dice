@@ -117,12 +117,21 @@ describe('the key of a seat that was taken away', () => {
     const join = { type: 'join', code: table.code, name: 'Cleo', opening: 1000000 }
     device.send({ ...join, key, keys: [key] })
     expect(await device.next()).toEqual({ type: 'invited', removed: true })
-    // A new Join that got lost is not taken for the old one.
-    device.send({ type: 'open', code: table.code, keys: ['c'.repeat(22), key], opening: 1000000 })
+    // The page forgets that key once it is told. A new Join that got lost is then sent again.
+    device.send({ type: 'open', code: table.code, keys: ['c'.repeat(22)], opening: 1000000 })
     expect(await device.next()).toEqual({ type: 'invited' })
 
+    // Joining again on purpose gives a new seat, also with that key among the browser's.
     device.send({ ...join, key: 'c'.repeat(22), keys: [key] })
     expect((await device.next()).session.players.at(-1).name).toBe('Cleo')
+  }
+
+  // A page whose Join got no answer opens the Session with the keys that Join had, and those
+  // the browser saved since. It sends the Join again only if it is not told of a removal.
+  async function expectToldWith (table, keys) {
+    const page = await table.server.connect()
+    page.send({ type: 'open', code: table.code, keys, opening: 1 })
+    expect(await page.next()).toEqual({ type: 'invited', removed: true })
   }
 
   test('gives no seat after a removal during a Game, and a new key does', async () => {
@@ -143,13 +152,13 @@ describe('the key of a seat that was taken away', () => {
     await expectNoSeatWith(table, key)
   })
 
-  test('gives no seat after a removal either if it was proposed by a Join that gave the player their seat back', async () => {
+  test('tells a page whose Join gave the player their seat back, and got no answer', async () => {
     const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
     await playAgain(table)
     const key = await table.leave('Bo')
     const proposed = 'b'.repeat(22)
     const bo = await table.server.connect()
-    bo.send({ type: 'join', code: table.code, name: 'Bo', key: proposed, keys: [key], opening: 1000000 })
+    bo.send({ type: 'join', code: table.code, name: 'Bo', key: proposed, keys: [proposed, key], opening: 1000000 })
     expect(await bo.next()).toMatchObject({ type: 'session', you: 1, key })
     await table.phones.Anna.next('session')
     // Only the key of the seat opens it.
@@ -158,28 +167,62 @@ describe('the key of a seat that was taken away', () => {
     await table.leave('Bo')
     await table.act('Anna', remove('Bo'))
 
-    await expectNoSeatWith(table, proposed)
+    await expectToldWith(table, [proposed, key])
   })
 
-  test('gives no seat after a removal either if it was proposed by a lost Join, and an Open gave the player their seat back', async () => {
+  test('tells a page whose Join never arrived, when another tab got the seat back after it and was removed', async () => {
     const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
     await playAgain(table)
     const key = await table.leave('Bo')
-    const proposed = 'b'.repeat(22)
-    // The Join never arrived, so the page opens the Session with its proposed key first.
-    const bo = await table.server.connect()
-    bo.send({ type: 'open', code: table.code, keys: [proposed, key], opening: 1000000 })
-    expect(await bo.next()).toMatchObject({ type: 'session', you: 1, key })
+    // The Join of the first tab is lost on the way. The second tab has its key too.
+    const [first, second] = ['p'.repeat(22), 'q'.repeat(22)]
+    const tab = await table.server.connect()
+    tab.send({ type: 'join', code: table.code, name: 'Bo', key: second, keys: [second, first, key], opening: 2000000 })
+    expect(await tab.next()).toMatchObject({ type: 'session', you: 1, key })
     await table.phones.Anna.next('session')
-    table.phones.Bo = bo
+    table.phones.Bo = tab
     await table.leave('Bo')
     await table.act('Anna', remove('Bo'))
 
-    // The page did not get that answer either, and opens the Session the same way again.
-    const again = await table.server.connect()
-    again.send({ type: 'open', code: table.code, keys: [proposed, key], opening: 1000000 })
-    expect(await again.next()).toEqual({ type: 'invited', removed: true })
-    await expectNoSeatWith(table, proposed)
+    await expectToldWith(table, [first, key])
+  })
+
+  test('tells a page whose Join never arrived, when another tab got a new seat after it and was removed', async () => {
+    const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
+    await playAgain(table)
+    await table.leave('Bo')
+    await table.act('Anna', remove('Bo'))
+    // This browser has no seat now, and both tabs join as new.
+    const [first, second] = ['p'.repeat(22), 'q'.repeat(22)]
+    const tab = await table.server.connect()
+    tab.send({ type: 'join', code: table.code, name: 'Bo', key: second, keys: [second, first], opening: 2000000 })
+    expect(await tab.next()).toMatchObject({ type: 'session', you: 1, key: second })
+    await table.phones.Anna.next('session')
+    table.phones.Bo = tab
+    await table.leave('Bo')
+    await table.act('Anna', remove('Bo'))
+
+    // The browser saved the key of the second tab's seat, so the first tab opens with it.
+    await expectToldWith(table, [first, second])
+  })
+
+  test('tells a page whose Join gave the seat back, however many Joins of other pages did so after it', async () => {
+    const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
+    await playAgain(table)
+    const key = await table.leave('Bo')
+    const proposed = Array.from({ length: 11 }, (_, page) => String(page).padStart(22, 'k'))
+    for (const [page, mine] of proposed.entries()) {
+      const tab = await table.server.connect()
+      tab.send({ type: 'join', code: table.code, name: 'Bo', key: mine, keys: [mine, key], opening: 1000000 + page })
+      expect(await tab.next()).toMatchObject({ type: 'session', you: 1, key })
+      await table.phones.Anna.next('session')
+      table.phones.Bo = tab
+      await table.leave('Bo')
+    }
+    await table.act('Anna', remove('Bo'))
+
+    await expectToldWith(table, [proposed[0], key])
+    await expectToldWith(table, [...proposed, key])
   })
 
   test('a Join that does not get the seat does not tie its key to it', async () => {

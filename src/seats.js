@@ -9,7 +9,8 @@ export function newKey () {
 }
 
 // The latest first. There is more than one if a Join waits for its answer or never got
-// one. A key whose seat is gone stays until the browser gets another seat in the Session.
+// one. A key whose seat is gone stays until the browser gets another seat in the Session,
+// or a page is told that it was taken away.
 export function savedKeys (code) {
   try {
     const keys = JSON.parse(localStorage.getItem(itemFor(code)))
@@ -34,8 +35,8 @@ export function addKey (code, key) {
 }
 
 // Leaves the keys that other tabs have saved.
-export function dropKey (code, key) {
-  saveKeys(code, savedKeys(code).filter(saved => saved !== key))
+export function dropKeys (code, keys) {
+  saveKeys(code, savedKeys(code).filter(saved => !keys.includes(saved)))
 }
 
 // Numbers the pages of this browser in the order they are opened or last joined, so that

@@ -1,5 +1,5 @@
 import { openConnection } from '../connection.js'
-import { addKey, dropKey, newKey, nextOpening, savedKeys, saveKeys } from '../seats.js'
+import { addKey, dropKeys, newKey, nextOpening, savedKeys, saveKeys } from '../seats.js'
 
 // Which field a refusal from the server is about.
 const FIELD_FOR_REASON = {
@@ -50,6 +50,8 @@ let opening = nextOpening()
 // The key this page proposes for a seat. The same each time, so that sending a Join again
 // cannot give this player a second seat. A new one once that seat was taken away.
 let proposedKey = newKey()
+// The keys with which this page last opened the Session.
+let openedWith = []
 
 function sendForm ({ commit }, form, message, joining = null) {
   commit('sent', { form, joining })
@@ -196,7 +198,13 @@ export default {
         // Finds out what the link leads to, and gets this browser's seat back if it has one,
         // or whether a Join that got no answer gave it one.
         greeting () {
-          return code() && { type: 'open', code: code(), keys: state.lostJoin?.keys ?? state.keys, opening }
+          if (!code()) return null
+          // With a Join that got no answer, also the keys saved since: another tab may have
+          // got the seat with one of them, which the Host may have taken away since. That
+          // Join is sent again only if none of them had a seat that was taken away.
+          const { lostJoin } = state
+          openedWith = lostJoin ? [...new Set([...lostJoin.keys, ...savedKeys(lostJoin.code)])] : state.keys
+          return { type: 'open', code: code(), keys: openedWith, opening }
         },
         onMessage (message) {
           // Only now, as the first message answers the greeting: until then, what the
@@ -216,11 +224,15 @@ export default {
             connection.stop()
             commit('replaced')
           } else if (message.type === 'invited' && message.removed) {
-            // Not even a Join that got no answer is sent again: it gave the player a seat,
-            // which was then taken away.
+            // Not even a Join that got no answer is sent again: it may have given the player
+            // a seat, which was then taken away.
             proposedKey = newKey()
             // The answer can also be to that Join, sent again by this page before it knew.
             const joining = lostJoin ?? (state.pending ? state.joining : null)
+            // None of the keys it offered has a seat now. Forgotten, so that joining again
+            // on purpose is not taken for that Join if its answer is lost too.
+            const offered = state.pending && message.answers === sentId ? state.joining?.keys : openedWith
+            if (offered) dropKeys(joining?.code ?? code(), offered)
             commit('seatless', { code: joining?.code ?? code(), error: NO_LONGER_SEATED })
           } else if (lostJoin && message.type === 'invited') {
             // The Join gave no seat yet, but may still arrive on the earlier connection. The
@@ -229,7 +241,7 @@ export default {
             sendJoin(store, state.form, lostJoin.code, lostJoin.name)
           } else if (lostJoin && message.type === 'error') {
             // There is no such Session. The form for the Join is still there.
-            dropKey(lostJoin.code, proposedKey)
+            dropKeys(lostJoin.code, [proposedKey])
             commit('refused', { form: state.form, field: 'code', message: message.message })
           } else if (message.type === 'invited') {
             // Keeps the keys: one may be for a Join of another tab that is on its way.
@@ -240,7 +252,7 @@ export default {
           } else if (message.reason === 'session-ended') {
             commit('seatless', { code: code(), error: { field: 'code', message: message.message } })
           } else if (message.type === 'error') {
-            if (state.pending && state.joining) dropKey(state.joining.code, proposedKey)
+            if (state.pending && state.joining) dropKeys(state.joining.code, [proposedKey])
             commit('refused', { form: state.form, field: FIELD_FOR_REASON[message.reason] ?? null, message: message.message })
           }
         },

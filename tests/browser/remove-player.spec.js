@@ -338,6 +338,36 @@ for (const [how, seated] of [['by link', false], ['by code', false], ['by code',
   })
 }
 
+for (const seated of [true, false]) {
+  test(`a Join that never arrived is not sent again once another tab ${seated ? 'got the seat back with it' : 'joined after it'} and was removed`, async ({ browser, baseURL }) => {
+    const { phones: [anna], link } = await openSession(browser, baseURL, [], { names: ['Anna'] })
+    const first = await openPhone(browser, 'about:blank')
+    if (seated) {
+      await join(first, link, 'Bo')
+      await first.goto('about:blank')
+      await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo Disconnected Remove Bo'])
+    }
+    const connection = await controlConnection(first)
+    const form = await openForm(first, link, 'by code')
+    connection.silence()
+    await button(form, 'Join session').click()
+    await connection.cut()
+    await expect(first.getByRole('alert').filter({ hasText: 'You are not connected to the game.' })).toBeVisible()
+    const second = await first.context().newPage()
+    await button(await openForm(second, link, 'by code'), 'Join session').click()
+    await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
+    await leave(second, 'Bo', anna)
+    await button(anna, 'Remove Bo').click()
+    await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
+
+    connection.restore()
+    // Connects again now, as a phone does that is back online.
+    await first.evaluate(() => window.dispatchEvent(new Event('online')))
+
+    await expectToldAndFreeToJoin(first, anna)
+  })
+}
+
 test('focus stays in the list when the player returns just as the Host is about to remove them', async ({ browser, baseURL }) => {
   const { phones: [anna, bo], link } = await openSession(browser, baseURL, [])
   const context = await leave(bo, 'Bo', anna)

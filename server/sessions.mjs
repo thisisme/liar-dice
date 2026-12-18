@@ -27,23 +27,9 @@ const newKey = () => randomBytes(16).toString('base64url')
 // A player as they join a Session. Only their own device knows the key, which gives
 // them their seat back on another connection. A browser numbers its pages in the order
 // they were opened or last joined: `opening` is the number of the one that has the seat.
-// `request` is the number of the message with which that page last got it. `joinKeys` are
-// the keys proposed by Joins of the pages that got this seat back, the latest last. They do
-// not open it.
+// `request` is the number of the message with which that page last got it.
 function newPlayer (name, device, { key = newKey(), opening }, request) {
-  return { name, device, opening: Number.isSafeInteger(opening) ? opening : 0, request, key, joinKeys: new Set(), gamesWon: 0 }
-}
-
-// A page proposes one key until its seat is taken away, so a player needs few of them.
-const MAX_JOIN_KEYS = 8
-
-// Takes note of the keys of a page's Joins that may yet arrive for this seat.
-function addJoinKeys ({ key: seatKey, joinKeys }, keys) {
-  for (const key of keys.filter(key => KEY.test(key) && key !== seatKey)) {
-    joinKeys.delete(key)
-    joinKeys.add(key)
-  }
-  for (const key of [...joinKeys].slice(0, -MAX_JOIN_KEYS)) joinKeys.delete(key)
+  return { name, device, opening: Number.isSafeInteger(opening) ? opening : 0, request, key, gamesWon: 0 }
 }
 
 function hasOnly (message, fields) {
@@ -128,16 +114,19 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     return players.findIndex(player => player.key === seatKey)
   }
 
-  // Takes the seat of a player away for good. Their page may still send its Join again, if
-  // the answer was lost, so no key of such a Join may give them another seat.
+  // Takes the seat of a player away for good. Its key is kept, so that a page of theirs
+  // that comes back is told.
   function endSeat (session, player) {
-    for (const key of [player.key, ...player.joinKeys]) session.oldKeys.add(key)
+    session.oldKeys.add(player.key)
     player.key = null
   }
 
-  // Tells a device that it has no seat, and whether the latest of its keys had one.
-  function invite (device, session, key) {
-    device.send({ type: 'invited', ...(session.oldKeys.has(key) && { removed: true }) })
+  // Tells a device that it has no seat, and whether one of its keys had one. A page sends a
+  // Join that got no answer again only if it is not told so, after it opened the Session
+  // with every key that Join had and the browser has since. Whatever seat the Join gave was
+  // one of those keys, so a removed player does not get another seat by it.
+  function invite (device, session, keys) {
+    device.send({ type: 'invited', ...(keys.some(key => session.oldKeys.has(key)) && { removed: true }) })
   }
 
   // A player gets the Session as they may see it, and is told which player they are.
@@ -187,12 +176,10 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     // The same request again, as its answer was lost, or a browser that has a seat already.
     // That player keeps the name they first joined with.
     const you = placeWithKey(session, [message.key, ...message.keys ?? []])
-    if (you !== -1) {
-      const player = session.players[you]
-      if (takeSeat(device, session, you, message.opening, request)) addJoinKeys(player, [message.key])
-      return
-    }
-    if (session.oldKeys.has(message.key)) return invite(device, session, message.key)
+    if (you !== -1) return takeSeat(device, session, you, message.opening, request)
+    // Joining again on purpose gives a new seat, also from a browser that kept the key of
+    // one that was taken away.
+    if (session.oldKeys.has(message.key)) return invite(device, session, [message.key])
     if (session.game) return refuse(device, 'game-in-progress', 'This game has already started.')
     if (session.players.length >= MAX_PLAYERS) {
       return refuse(device, 'session-full', 'This session already has eight players.')
@@ -215,34 +202,20 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
       return refuse(device, 'session-ended', `Session ${code} has ended or does not exist. Start a new session, or check the code.`)
     }
     const you = placeWithKey(session, message.keys)
-    if (you === -1) return invite(device, session, message.keys[0])
-    const player = session.players[you]
-    // The keys before that of the seat were proposed by Joins of this page that got no
-    // answer. They can still arrive, and must not give a removed player another seat.
-    const proposed = message.keys.slice(0, message.keys.indexOf(player.key))
-    if (takeSeat(device, session, you, message.opening, request)) addJoinKeys(player, proposed)
+    if (you === -1) return invite(device, session, message.keys)
+    takeSeat(device, session, you, message.opening, request)
   }
 
-  // Gives the device of a player who has shown the key their seat. Returns whether that page
-  // has it now.
+  // Gives the device of a player who has shown the key their seat.
   function takeSeat (device, session, you, opening, request) {
     const player = session.players[you]
-    if (player.device === device) {
-      sendTo(session, you)
-      return true
-    }
-    if (seated.has(device)) {
-      refuseSecondSeat(device)
-      return false
-    }
+    if (player.device === device) return sendTo(session, you)
+    if (seated.has(device)) return refuseSecondSeat(device)
     // An earlier page that connects again by itself leaves the seat to the latest.
-    if (opening < player.opening) {
-      device.send({ type: 'replaced' })
-      return false
-    }
+    if (opening < player.opening) return device.send({ type: 'replaced' })
     // Held up on an earlier connection of the page that has the seat, which gave that
     // connection up and needs no answer there.
-    if (opening === player.opening && request < player.request) return true
+    if (opening === player.opening && request < player.request) return
     // The player has left the device before, even if the server has not noticed yet that
     // its connection is lost, or it is another tab. So a Host passes the role on.
     const before = player.device
@@ -252,7 +225,6 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     Object.assign(player, { device, opening, request })
     seated.set(device, session)
     update(session)
-    return true
   }
 
   // Takes note, once, that a device is no longer connected.
