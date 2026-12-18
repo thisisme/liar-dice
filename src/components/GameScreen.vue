@@ -79,7 +79,7 @@ export default {
     },
     game (game, before) {
       // There is no Game once the Host plays again.
-      const moments = game ? momentsBetween(before, game) : []
+      const moments = game && before ? momentsBetween(before, game) : []
       if (!moments.length) return
       this.moment = { moments, id: (this.moment?.id ?? 0) + 1 }
       for (const { name } of moments) playSound(name)
@@ -105,10 +105,12 @@ export default {
 }
 
 .mute input {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.5rem;
+  height: 1.5rem;
   margin: 0;
   accent-color: var(--brass);
+  /* Light boxes stand out on the dark wood, as the dice checkboxes do on leather */
+  color-scheme: light;
 }
 
 /* The player whose Turn it is sits under the lamp. The text says so too. */
