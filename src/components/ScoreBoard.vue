@@ -29,33 +29,41 @@ export default {
 </script>
 
 <style scoped>
+/* The bar's chalkboard, in a wooden frame */
 table {
   width: 100%;
   margin: 1.5rem 0;
+  border: 0.5rem solid #5a3820;
   border-collapse: collapse;
+  background: #222927;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 55%);
+  color: #f1efe6;
 }
 
 caption {
   margin-bottom: 0.5rem;
-  font-size: 1.25rem;
+  font-size: 1.375rem;
   font-weight: 700;
   text-align: start;
 }
 
 th,
 td {
-  padding: 0.5rem 0;
-  border-bottom: 1px solid #8a8a8a;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid rgb(241 239 230 / 35%);
   text-align: start;
 }
 
 th:last-child,
 td {
-  padding-inline-start: 1rem;
   text-align: end;
 }
 
 tbody th {
   font-weight: 400;
+}
+
+tbody tr:last-child > * {
+  border-bottom: none;
 }
 </style>

@@ -5,7 +5,7 @@
       Choose dice to throw again, each at most once this turn. An open roll throws one die and shows
       it to everyone. A hidden roll throws one or more at once, and only you see them.
     </p>
-    <div class="dice">
+    <div class="dice tray">
       <label v-for="(face, place) in dice" :key="place" class="die" :class="{ chosen: chosen.includes(place) }">
         <DieFace :face="face" alt="" />
         <input v-model="chosen" type="checkbox" :value="place" :disabled="thrown.includes(place)">
@@ -91,8 +91,9 @@ p {
 .dice {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.125rem;
+  gap: 0.25rem;
   max-width: 24rem;
+  padding: 0.75rem 0.5rem;
 }
 
 .die {
@@ -101,21 +102,31 @@ p {
   flex-direction: column;
   align-items: center;
   gap: 0.25rem;
-  padding-block: 0.25rem;
+  padding: 0.25rem 0.125rem;
   border: 2px solid transparent;
-  border-radius: 0.25rem;
+  border-radius: 0.375rem;
   font-size: 0.875rem;
   line-height: 1.2;
   text-align: center;
+  cursor: pointer;
 }
 
+/* A chosen die is picked up from the tray. The ticked box says so too. */
 .die.chosen {
-  border-color: currentcolor;
+  border-color: var(--brass);
+  background: rgb(214 173 85 / 16%);
+}
+
+.die:has(input:disabled) {
+  cursor: default;
 }
 
 .die input {
   width: 1.5rem;
   height: 1.5rem;
   margin: 0;
+  accent-color: var(--brass);
+  /* Light boxes stand out on the dark leather */
+  color-scheme: light;
 }
 </style>

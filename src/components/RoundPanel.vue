@@ -10,7 +10,9 @@
 
     <div v-if="game.result">
       <p>{{ challengeText }}</p>
-      <DiceRow :dice="game.result.dice" label="Revealed dice" />
+      <div class="tray">
+        <DiceRow :dice="game.result.dice" label="Revealed dice" />
+      </div>
       <p>{{ shownText }}</p>
       <p><strong>{{ lossText }}</strong></p>
       <p v-if="outText">{{ outText }}</p>
@@ -18,7 +20,7 @@
 
     <p v-if="youAreOut && game.phase !== 'over'">You are out of the game, but you can keep watching.</p>
 
-    <p v-if="game.announcement">
+    <p v-if="game.announcement" class="call">
       {{ nameOf(game.announcement.player) }} announced <strong>{{ announced }}</strong>.
     </p>
 
@@ -33,16 +35,19 @@
       :thrown="game.thrown"
       @reroll="play"
     />
-    <template v-else>
-      <template v-if="hiddenDice.length">
-        <DiceRow :dice="hiddenDice" label="Hidden dice" />
-        <p>Only you can see these dice.</p>
-      </template>
-      <template v-if="game.openDice">
-        <DiceRow :dice="game.openDice" label="Open dice" />
-        <p>Everyone can see {{ game.openDice.length === 1 ? 'this die' : 'these dice' }}.</p>
-      </template>
-    </template>
+    <div v-else-if="underCup || hiddenDice.length || game.openDice" class="tray dice-in-play">
+      <img v-if="underCup" class="cup" :src="CUP" alt="">
+      <div>
+        <template v-if="hiddenDice.length">
+          <DiceRow :dice="hiddenDice" label="Hidden dice" />
+          <p>Only you can see these dice.</p>
+        </template>
+        <template v-if="game.openDice">
+          <DiceRow :dice="game.openDice" label="Open dice" />
+          <p>Everyone can see {{ game.openDice.length === 1 ? 'this die' : 'these dice' }}.</p>
+        </template>
+      </div>
+    </div>
 
     <template v-if="game.phase === 'roll'">
       <p><strong>{{ turnName }}</strong> starts{{ game.result ? ' the next round' : '' }}.</p>
@@ -80,6 +85,7 @@
 import { compareHands, higherAnnouncements } from '../../shared/hands.mjs'
 import { connectionNews } from '../connection-news.js'
 import { describeDice, describeHand } from '../hand-names.js'
+import CUP from '../assets/table/cup.svg'
 import AnnounceForm from './AnnounceForm.vue'
 import DiceRow from './DiceRow.vue'
 import RerollForm from './RerollForm.vue'
@@ -127,6 +133,11 @@ export default {
     canReroll () {
       const { phase, announcement, dice, thrown = [] } = this.game
       return phase === 'announce' && this.yourTurn && announcement !== undefined && dice !== undefined && thrown.length < 5
+    },
+    // Dice are in play that this player cannot see: they are under the cup.
+    underCup () {
+      const { phase, openDice = [] } = this.game
+      return ['announce', 'respond'].includes(phase) && !this.hiddenDice.length && openDice.length < 5
     },
     hiddenDice () {
       const { dice = [], faceUp = [] } = this.game
@@ -258,6 +269,9 @@ export default {
       if (error) this.acted = false
     }
   },
+  created () {
+    this.CUP = CUP
+  },
   mounted () {
     // This player may have been away since before the Game started, so compare with its
     // start: everyone had all their Counters. Who was connected then and who was Host is
@@ -320,6 +334,28 @@ export default {
 </script>
 
 <style scoped>
+.call strong {
+  color: var(--brass-text);
+  font-family: var(--heading-font);
+  font-size: 1.125rem;
+}
+
+.dice-in-play {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.dice-in-play > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.cup {
+  flex: none;
+  width: 3.5rem;
+}
+
 .rerolls {
   padding-inline-start: 1.5rem;
 }
