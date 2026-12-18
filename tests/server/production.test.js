@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { get as httpGet, request } from 'node:http'
+import { connect as connectTcp } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
@@ -132,8 +133,9 @@ describe('the production server', () => {
     expect(error.message).toBe('Unexpected server response: 404')
   })
 
-  test('keeps serving after many downloads are cut off', async () => {
-    // A server of its own, in a process that may hold few files open at once.
+  // A server of its own, in a process that may hold only a few files open at once.
+  // Resolves with its origin and the process. Needs a POSIX shell for `ulimit`.
+  async function startWithFewFiles () {
     const production = new URL('../../server/production.mjs', import.meta.url).href
     const script = `const { startProductionServer } = await import(${JSON.stringify(production)});
       const server = await startProductionServer({ root: ${JSON.stringify(join(folder, 'dist'))}, port: 0, host: '127.0.0.1' });
@@ -141,13 +143,24 @@ describe('the production server', () => {
     const child = spawn('sh', ['-c', 'ulimit -n 64 && exec "$0" --input-type=module -e "$1"', process.execPath, script], {
       stdio: ['ignore', 'pipe', 'inherit']
     })
-    try {
-      const [data] = await once(child.stdout, 'data')
-      const origin = `http://127.0.0.1:${String(data).match(/port (\d+)/)[1]}`
+    const [data] = await once(child.stdout, 'data')
+    return { child, origin: `http://127.0.0.1:${String(data).match(/port (\d+)/)[1]}` }
+  }
 
+  async function expectStillServing ({ child, origin }) {
+    expect(child.exitCode).toBe(null)
+    const health = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(2000) })
+    expect(health.status).toBe(200)
+    const script = await fetch(`${origin}/assets/index-abc123.js`, { signal: AbortSignal.timeout(2000) })
+    expect(await script.text()).toBe('console.log("game")')
+  }
+
+  test.skipIf(process.platform === 'win32')('keeps serving after many downloads are cut off halfway', async () => {
+    const server = await startWithFewFiles()
+    try {
       for (let i = 0; i < 100; i++) {
         await new Promise((resolve, reject) => {
-          const download = httpGet(`${origin}/assets/large-def456.js`, response => {
+          const download = httpGet(`${server.origin}/assets/large-def456.js`, response => {
             response.once('data', () => {
               download.destroy()
               resolve()
@@ -157,12 +170,31 @@ describe('the production server', () => {
         })
       }
 
-      const health = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(2000) })
-      expect(health.status).toBe(200)
-      const script = await fetch(`${origin}/assets/index-abc123.js`, { signal: AbortSignal.timeout(2000) })
-      expect(await script.text()).toBe('console.log("game")')
+      await expectStillServing(server)
     } finally {
-      child.kill()
+      server.child.kill()
+    }
+  })
+
+  test.skipIf(process.platform === 'win32')('keeps serving after many requests are cut off before an answer', async () => {
+    const server = await startWithFewFiles()
+    try {
+      const { port } = new URL(server.origin)
+      for (let i = 0; i < 100; i++) {
+        const socket = connectTcp(Number(port), '127.0.0.1', () => {
+          // Hangs up as it sends the request, so it is gone while the server looks for the file.
+          socket.end('GET /assets/large-def456.js HTTP/1.1\r\nHost: localhost\r\n\r\n')
+        })
+        socket.on('error', () => {})
+        socket.resume()
+        await once(socket, 'close')
+      }
+      // The server has had time to handle every request.
+      await new Promise(resolve => setTimeout(resolve, 300))
+
+      await expectStillServing(server)
+    } finally {
+      server.child.kill()
     }
   })
 })

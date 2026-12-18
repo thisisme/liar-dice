@@ -57,6 +57,9 @@ export async function startProductionServer ({ root, port, host, rollDie } = {})
   }
 
   async function handle (request, response) {
+    // The player's connection can close while a file is looked up.
+    let closed = false
+    response.once('close', () => { closed = true })
     const path = request.url.split('?')[0]
     const headers = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' }
 
@@ -99,6 +102,8 @@ export async function startProductionServer ({ root, port, host, rollDie } = {})
       response.end()
       return
     }
+    // A file opened for a connection that is gone would never be closed.
+    if (closed) return
     // Closes the file however the response ends, also when the player's connection
     // breaks off halfway; and breaks off the response if the file cannot be read.
     await pipeline(createReadStream(file), response).catch(() => {})

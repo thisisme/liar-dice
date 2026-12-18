@@ -23,7 +23,8 @@ COPY --from=build /app/dist ./dist
 RUN chmod -R a+rX server shared dist
 USER node
 EXPOSE 8080
+# node:http rather than fetch, which refuses some ports that the server can use, such as 6000.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.PORT}/health`).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+  CMD ["node", "-e", "require('node:http').get(`http://127.0.0.1:${process.env.PORT}/health`, r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
 # Node itself, not npm, so that it gets the stop signal and closes the server.
 CMD ["node", "server/start.mjs"]
