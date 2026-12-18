@@ -161,6 +161,48 @@ describe('the key of a seat that was taken away', () => {
     await expectNoSeatWith(table, proposed)
   })
 
+  test('gives no seat after a removal either if it was proposed by a lost Join, and an Open gave the player their seat back', async () => {
+    const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
+    await playAgain(table)
+    const key = await table.leave('Bo')
+    const proposed = 'b'.repeat(22)
+    // The Join never arrived, so the page opens the Session with its proposed key first.
+    const bo = await table.server.connect()
+    bo.send({ type: 'open', code: table.code, keys: [proposed, key], opening: 1000000 })
+    expect(await bo.next()).toMatchObject({ type: 'session', you: 1, key })
+    await table.phones.Anna.next('session')
+    table.phones.Bo = bo
+    await table.leave('Bo')
+    await table.act('Anna', remove('Bo'))
+
+    // The page did not get that answer either, and opens the Session the same way again.
+    const again = await table.server.connect()
+    again.send({ type: 'open', code: table.code, keys: [proposed, key], opening: 1000000 })
+    expect(await again.next()).toEqual({ type: 'invited', removed: true })
+    await expectNoSeatWith(table, proposed)
+  })
+
+  test('a Join that does not get the seat does not tie its key to it', async () => {
+    const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
+    await playAgain(table)
+    const key = await table.leave('Bo')
+    const bo = await table.server.connect()
+    expect(await bo.open(table.code, key)).toMatchObject({ type: 'session', you: 1 })
+    await table.phones.Anna.next('session')
+    table.phones.Bo = bo
+    // An earlier page of that browser leaves the seat to the later one.
+    const earlier = await table.server.connect()
+    const proposed = 'e'.repeat(22)
+    earlier.send({ type: 'join', code: table.code, name: 'Bo', key: proposed, keys: [proposed, key], opening: 1 })
+    expect(await earlier.next()).toEqual({ type: 'replaced' })
+    await table.leave('Bo')
+    await table.act('Anna', remove('Bo'))
+
+    const cleo = await table.server.connect()
+    cleo.send({ type: 'join', code: table.code, name: 'Cleo', key: proposed, keys: [proposed], opening: 1 })
+    expect((await cleo.next()).session.players.map(player => player.name)).toEqual(['Anna', 'Cleo'])
+  })
+
   test('gives no seat after "Play again" left the player out', async () => {
     const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
     await table.act('Anna', roll)

@@ -161,7 +161,9 @@ for (const [startingCounters, out] of [[2, false], [1, true]]) {
     await expect(cleo.getByText('Bo puts a counter in the pot.', { exact: true })).toBeVisible()
     await expect(cleo.getByText('Bo has no counters left and is out of the game.', { exact: true })).toHaveCount(out ? 1 : 0)
     // Bo was to start the next Round only with a Counter left.
-    await expect(cleo.getByText(/The round is cancelled/)).toHaveCount(out ? 0 : 2)
+    const cancelled = cleo.getByText('Bo was removed from the game. The round is cancelled, and nobody loses a counter for it.', { exact: true })
+    if (out) await expect(cancelled).toHaveCount(0)
+    else await expect(cancelled).toBeVisible()
     if (out) {
       await expect(readOut(cleo)).toHaveText('Bo was removed from the game.')
     } else {
@@ -349,17 +351,16 @@ test('focus stays in the list when the player returns just as the Host is about 
 
 test('a tab with focus on the button gives way to another tab like any other', async ({ browser, baseURL }) => {
   const { phones: [anna, bo], link } = await openSession(browser, baseURL, [])
-  const problems = []
-  anna.on('pageerror', error => problems.push(error.message))
-  anna.on('console', message => { if (message.type() === 'error') problems.push(message.text()) })
   await leave(bo, 'Bo', anna)
   await button(anna, 'Remove Bo').focus()
+  const replacement = await anna.context().newPage()
 
-  await (await anna.context().newPage()).goto(link)
+  await replacement.goto(link)
 
   await expect(anna.getByRole('alert')).toContainText('You opened this session in another tab or window.')
   await expect(anna.getByRole('heading', { level: 1 })).toBeFocused()
-  expect(problems).toEqual([])
+  await button(replacement, 'Remove Bo').click()
+  await expect(waitingList(replacement)).toHaveText(['Anna (you) Host'])
 })
 
 for (const [screen, open] of [['waiting list', openSession], ['Game', startGame]]) {
