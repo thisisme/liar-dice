@@ -7,6 +7,14 @@
     <!-- Always present, so that each change is read out. Only shown while the link opens -->
     <p :class="{ 'visually-hidden': !opening }" role="status">{{ statusReady ? status : '' }}</p>
 
+    <!-- Before the forms, and read out with each button that would give the player a seat -->
+    <p v-if="!keepsSeats && !opening" id="storage-notice" class="notice">
+      <strong>This browser does not let the game keep your place.</strong>
+      If you join here and the page is closed or reloaded, as a phone can do when it is locked,
+      you cannot get back into the game. To keep your place, allow this site to store data in the
+      browser settings and reload this page, or use another browser.
+    </p>
+
     <section v-if="linkCode && !opening" aria-labelledby="join-link-heading">
       <h2 id="join-link-heading">Join session {{ linkCode }}</h2>
       <form novalidate @submit.prevent="join('join-link', linkCode, names.link)">
@@ -20,7 +28,7 @@
           :error="fieldError('join-link', 'name')"
         />
         <p v-if="formError('join-link')" class="form-error">{{ formError('join-link') }}</p>
-        <button type="submit">Join session</button>
+        <button type="submit" :aria-describedby="seatDescription">Join session</button>
       </form>
       <p><a href="/">Start a new session instead</a></p>
     </section>
@@ -39,7 +47,7 @@
             :error="fieldError('create', 'name')"
           />
           <p v-if="formError('create')" class="form-error">{{ formError('create') }}</p>
-          <button type="submit">Create session</button>
+          <button type="submit" :aria-describedby="seatDescription">Create session</button>
         </form>
       </section>
 
@@ -68,7 +76,7 @@
             :error="fieldError('join', 'name')"
           />
           <p v-if="formError('join')" class="form-error">{{ formError('join') }}</p>
-          <button type="submit">Join session</button>
+          <button type="submit" :aria-describedby="seatDescription">Join session</button>
         </form>
       </section>
     </template>
@@ -103,6 +111,12 @@ export default {
     },
     error () {
       return this.$store.state.session.error
+    },
+    keepsSeats () {
+      return this.$store.state.session.keepsSeats
+    },
+    seatDescription () {
+      return this.keepsSeats ? null : 'storage-notice'
     }
   },
   watch: {

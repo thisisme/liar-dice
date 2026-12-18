@@ -1,6 +1,11 @@
 <template>
   <main>
     <h1 ref="heading" tabindex="-1">Waiting for players</h1>
+    <p v-if="!keepsSeats" class="notice">
+      <strong>This browser does not let the game keep your place.</strong>
+      Keep this page open until the game ends: if it is closed or reloaded, as a phone can do
+      when it is locked, you cannot get back in.
+    </p>
     <p>Share the code or the link with the other players.</p>
 
     <p class="code-line">
@@ -78,6 +83,9 @@ export default {
     },
     you () {
       return this.$store.state.session.you
+    },
+    keepsSeats () {
+      return this.$store.state.session.keepsSeats
     },
     isHost () {
       return this.session.players[this.you].host

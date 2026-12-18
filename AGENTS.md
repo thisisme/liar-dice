@@ -20,6 +20,8 @@ npm run serve                     # client and game server on http://localhost:8
 
 `npm run serve` and `npm run preview` both run the game server inside Vite, at `/ws` on the same port (see `vite.config.mjs`).
 
+`npm start` is the production server (`server/start.mjs`): after `npm run build` it serves `dist`, `/ws` and a `/health` check on `PORT` (8080 by default), without Vite. `Dockerfile` builds it into a container, and `docs/deployment.md` has the owner's Coolify steps. Keep the runtime image to `server/`, `shared/`, `dist/` and the production dependencies: the server must not import anything else.
+
 ## Verification
 
 A change is verified when all of these pass:
@@ -55,7 +57,7 @@ Accepted limitations. Change them only when the task is about them.
 - Two tabs of one browser that open the same Session, or join it in one of them, within the same millisecond can get equal or reversed numbers (`nextOpening` in `src/seats.js`). The older tab can then take or keep the seat. Reloading the other tab moves the seat there.
 - A page whose connection died without the browser noticing can show old hidden dice until it finds out: within about 25 seconds while it is open, as it checks the connection every 15 seconds, or within about 8 seconds of the player returning to it. The player has seen those dice before, but the next player may have Accepted them since.
 - Two tabs of one browser that join the same Session under different names at the same time can get a seat each, if neither knows of the other's Join yet. The browser then keeps only one of them. Otherwise a browser has one seat in a Session: joining again gives that seat back, with the name it was first joined with.
-- A browser that blocks site storage cannot keep the key of a seat. Its player can join and play, but closing or reloading the page loses the seat, and a Game then waits for them on their Turn until the Host removes them.
+- A browser that blocks site storage, or cannot save to it, cannot keep the key of a seat. Its player is told so before joining, with what to do about it, and on the waiting list, and can still join and play. Closing or reloading the page then loses the seat, and a Game waits for them on their Turn until the Host removes them.
 - A removed player whose browser has not yet heard of the removal can join again by code. If that Join is lost on the way to the server, the page cannot tell it from a Join sent before the removal, so it does not send it again: it says that they no longer have a place, and they choose Join again (`invite` in `server/sessions.mjs`).
 
 ## Conventions

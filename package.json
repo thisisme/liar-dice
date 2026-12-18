@@ -9,6 +9,7 @@
     "serve": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "start": "node server/start.mjs",
     "lint": "eslint . --fix",
     "test": "vitest run && playwright test",
     "test:server": "vitest run",
@@ -29,7 +30,6 @@
     "eslint-plugin-vue": "^10.13.0",
     "globals": "^17.15.0",
     "neostandard": "^0.14.2",
-    "sass": "^1.109.0",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
