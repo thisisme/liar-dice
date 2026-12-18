@@ -882,6 +882,35 @@ for (const [browserDoes, keepNothing] of KEEPS_NOTHING) {
   })
 }
 
+test('a player whose browser saves a little but not the key of their seat is told on the waiting list', async ({ browser }) => {
+  // As a browser whose storage is almost full.
+  const keepNoSeat = () => {
+    const setItem = Storage.prototype.setItem
+    Storage.prototype.setItem = function (name, value) {
+      if (name.startsWith('liars-dice-seat-')) throw new DOMException('Full', 'QuotaExceededError')
+      return setItem.call(this, name, value)
+    }
+  }
+  const anna = await openPhone(browser, 'about:blank')
+  await anna.addInitScript(keepNoSeat)
+  await anna.goto('/')
+  await expect(anna.getByText(CANNOT_KEEP_PLACE)).toHaveCount(0)
+
+  const link = await createSession(anna, 'Anna')
+
+  await expect(anna.getByText(ON_THE_WAITING_LIST, { exact: true })).toBeVisible()
+  const bo = await openPhone(browser, 'about:blank')
+  await bo.addInitScript(keepNoSeat)
+  await bo.goto(link)
+  await expect(bo.getByRole('heading', { name: /^Join session/ })).toBeVisible()
+  await expect(bo.getByText(CANNOT_KEEP_PLACE)).toHaveCount(0)
+  await bo.getByLabel('Your name').fill('Bo')
+  await button(bo, 'Join session').click()
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+  await expect(bo.getByText(ON_THE_WAITING_LIST, { exact: true })).toBeVisible()
+  await expectEveryScreenGood(bo)
+})
+
 test('a Host whose browser keeps nothing is told on the waiting list too, on a screen 320 CSS pixels wide', async ({ browser }) => {
   const anna = await openPhone(browser, 'about:blank', { viewport: { width: 320, height: 640 } })
   await anna.addInitScript(KEEPS_NOTHING[0][1])

@@ -53,7 +53,8 @@ function sendForm ({ commit }, form, message, joining = null) {
 function sendJoin (store, form, code, name) {
   // Saved before the answer comes, in case it never does. With the keys that were saved
   // before, the server gives a browser that has a seat in the Session that one.
-  const keys = addKey(code, proposedKey)
+  const { keys, kept } = addKey(code, proposedKey)
+  if (!kept) store.commit('seatsNotKept')
   sendForm(store, form, { type: 'join', code, name, key: proposedKey, keys, opening }, { code, name, keys })
 }
 
@@ -76,8 +77,9 @@ export default {
     // What gets this device its seat back, the latest first. Read once: a key that another
     // tab saves later is for a seat of that tab.
     keys: savedKeys(codeFromLink()),
-    // False if this browser cannot keep the key of a seat. The player can still join, but
-    // closing or reloading the page then loses the seat.
+    // False if this browser cannot keep the key of a seat: found when the page opens, or
+    // when saving a key fails. The player can still join, but closing or reloading the page
+    // then loses the seat.
     keepsSeats: canKeepSeats(),
     // The form that was last sent, so a refusal is shown next to it.
     form: null,
@@ -133,6 +135,9 @@ export default {
       state.keys = []
       if (error) state.error = { form: 'join-link', ...error }
     },
+    seatsNotKept (state) {
+      state.keepsSeats = false
+    },
     // The front page takes over from the form for the link.
     linkDropped (state) {
       state.linkCode = null
@@ -179,7 +184,9 @@ export default {
           const { lostJoin } = state
           if (state.offline) commit('connected')
           if (message.type === 'session') {
-            if (state.keys.length !== 1 || message.key !== state.keys[0]) saveKeys(message.session.code, [message.key])
+            if (state.keys.length !== 1 || message.key !== state.keys[0]) {
+              if (!saveKeys(message.session.code, [message.key])) commit('seatsNotKept')
+            }
             commit('session', { ...message, answered: message.answers === sentId })
           } else if (message.type === 'replaced') {
             connection.stop()

@@ -32,18 +32,23 @@ export function savedKeys (code) {
   }
 }
 
+// Returns false if the browser did not keep them, also when it lets the page save other
+// things: its storage may be almost full.
 export function saveKeys (code, keys) {
   try {
     if (keys.length) localStorage.setItem(itemFor(code), JSON.stringify(keys))
     else localStorage.removeItem(itemFor(code))
-  } catch {}
+    return true
+  } catch {
+    return false
+  }
 }
 
-// Returns all keys for the Session, also if the browser did not keep this one.
+// Returns all keys for the Session, also if the browser did not keep this one, and
+// whether it did.
 export function addKey (code, key) {
   const keys = [key, ...savedKeys(code).filter(saved => saved !== key)]
-  saveKeys(code, keys)
-  return keys
+  return { keys, kept: saveKeys(code, keys) }
 }
 
 // Leaves the keys that other tabs have saved.
