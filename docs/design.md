@@ -14,7 +14,7 @@ The screens are one late-night bar table, as the [first-release document](first-
   | Refusals `#ffb3a3` | Wood `#49301c` | 7.10 |
   | Ink `#1e1208` | Brass button and code plate `#d6ad55` | 8.70 |
   | Disabled button text `#f3eadb` | `#6d604e` | 5.13 |
-  | Ink `#1e1208`, invalid border and banner `#8a1611` | Ivory paper `#f6ecd6` | 15.62, 8.12 |
+  | Ink `#1e1208` in fields and notices, invalid border and banner `#8a1611` | Ivory paper `#f6ecd6` | 15.62, 8.12 |
   | Chalk `#f1efe6` | Chalkboard `#222927` | 12.89 |
   | Text | Leather tray `#4c2319`, chosen die `#623923` | 10.86, 7.97 |
   | Focus ring `#fff3d1` | Wood, leather | 11.02, 12.16 |

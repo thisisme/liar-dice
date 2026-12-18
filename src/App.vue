@@ -63,7 +63,7 @@ export default {
 }
 </script>
 
-<style lang="scss">
+<style>
 /* A late-night bar table: dark worn wood lit from the top left, ivory paper, brass and
    leather. Where the theme and readability conflict, readability wins: every colour pair
    here meets WCAG 2.2 AA on the lightest part of the wood. */
