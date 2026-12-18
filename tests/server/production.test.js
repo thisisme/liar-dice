@@ -1,5 +1,7 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { request } from 'node:http'
+import { get as httpGet, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
@@ -31,6 +33,7 @@ beforeAll(async () => {
   await mkdir(join(root, 'assets'), { recursive: true })
   await writeFile(join(root, 'index.html'), '<!doctype html><title>Liar</title>')
   await writeFile(join(root, 'assets', 'index-abc123.js'), 'console.log("game")')
+  await writeFile(join(root, 'assets', 'large-def456.js'), '//'.padEnd(4 * 1024 * 1024, 'x'))
   await writeFile(join(root, 'favicon.ico'), 'icon')
   await writeFile(join(root, '.env'), 'SECRET=in-root')
   await writeFile(join(folder, 'secret.txt'), 'outside the build')
@@ -80,9 +83,11 @@ describe('the production server', () => {
   })
 
   test('serves the game for other pages, but not for missing files', async () => {
-    const page = await fetch(new URL('/somewhere/else', server.url))
-    expect(page.status).toBe(200)
-    expect(await page.text()).toBe('<!doctype html><title>Liar</title>')
+    for (const path of ['/somewhere/else', '/somewhere/else/']) {
+      const page = await fetch(new URL(path, server.url))
+      expect(page.status).toBe(200)
+      expect(await page.text()).toBe('<!doctype html><title>Liar</title>')
+    }
 
     expect((await fetch(new URL('/assets/missing.js', server.url))).status).toBe(404)
   })
@@ -125,5 +130,39 @@ describe('the production server', () => {
     const elsewhere = new WebSocket(wsUrl.href, { handshakeTimeout: 1000 })
     const error = await new Promise(resolve => elsewhere.once('error', resolve))
     expect(error.message).toBe('Unexpected server response: 404')
+  })
+
+  test('keeps serving after many downloads are cut off', async () => {
+    // A server of its own, in a process that may hold few files open at once.
+    const production = new URL('../../server/production.mjs', import.meta.url).href
+    const script = `const { startProductionServer } = await import(${JSON.stringify(production)});
+      const server = await startProductionServer({ root: ${JSON.stringify(join(folder, 'dist'))}, port: 0, host: '127.0.0.1' });
+      console.log('port', server.port)`
+    const child = spawn('sh', ['-c', 'ulimit -n 64 && exec "$0" --input-type=module -e "$1"', process.execPath, script], {
+      stdio: ['ignore', 'pipe', 'inherit']
+    })
+    try {
+      const [data] = await once(child.stdout, 'data')
+      const origin = `http://127.0.0.1:${String(data).match(/port (\d+)/)[1]}`
+
+      for (let i = 0; i < 100; i++) {
+        await new Promise((resolve, reject) => {
+          const download = httpGet(`${origin}/assets/large-def456.js`, response => {
+            response.once('data', () => {
+              download.destroy()
+              resolve()
+            })
+          })
+          download.on('error', error => { if (!download.destroyed) reject(error) })
+        })
+      }
+
+      const health = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(2000) })
+      expect(health.status).toBe(200)
+      const script = await fetch(`${origin}/assets/index-abc123.js`, { signal: AbortSignal.timeout(2000) })
+      expect(await script.text()).toBe('console.log("game")')
+    } finally {
+      child.kill()
+    }
   })
 })

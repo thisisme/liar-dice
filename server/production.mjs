@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { attachGameServer } from './game-server.mjs'
 
 const TYPES = {
@@ -45,11 +46,13 @@ export async function startProductionServer ({ root, port, host, rollDie } = {})
     return file.startsWith(root + sep) ? file : undefined
   }
 
-  async function isFile (file) {
+  // The size of `file`, or undefined if it is not a file.
+  async function sizeOf (file) {
     try {
-      return (await stat(file)).isFile()
+      const found = await stat(file)
+      return found.isFile() ? found.size : undefined
     } catch {
-      return false
+      return undefined
     }
   }
 
@@ -69,16 +72,19 @@ export async function startProductionServer ({ root, port, host, rollDie } = {})
       return
     }
 
-    let file = path.endsWith('/') ? fileOf(path + 'index.html') : fileOf(path)
+    let file = fileOf(path === '/' ? '/index.html' : path)
+    let size = file && await sizeOf(file)
     // A path without an extension is a page of the game, which the client shows.
-    if (file && !(await isFile(file)) && !extname(file)) file = resolve(root, 'index.html')
-    if (!file || !(await isFile(file))) {
+    if (file && size === undefined && !extname(file)) {
+      file = resolve(root, 'index.html')
+      size = await sizeOf(file)
+    }
+    if (size === undefined) {
       response.writeHead(404, { ...headers, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache' })
       response.end(request.method === 'HEAD' ? undefined : 'Not found')
       return
     }
 
-    const { size } = await stat(file)
     response.writeHead(200, {
       ...headers,
       'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
@@ -93,9 +99,9 @@ export async function startProductionServer ({ root, port, host, rollDie } = {})
       response.end()
       return
     }
-    const stream = createReadStream(file)
-    stream.on('error', () => response.destroy())
-    stream.pipe(response)
+    // Closes the file however the response ends, also when the player's connection
+    // breaks off halfway; and breaks off the response if the file cannot be read.
+    await pipeline(createReadStream(file), response).catch(() => {})
   }
 
   const httpServer = createServer((request, response) => {
