@@ -2,6 +2,10 @@
   <main>
     <h1 ref="heading" tabindex="-1">{{ over ? 'Game over' : 'Game in progress' }}</h1>
     <RoundPanel />
+    <!-- After the Round, so that its controls come first by keyboard -->
+    <p class="mute">
+      <label><input v-model="muted" type="checkbox"> Mute sounds</label>
+    </p>
     <ScoreBoard v-if="over" />
 
     <h2 id="play-order-heading">Play order</h2>
@@ -41,10 +45,16 @@ import CounterStack from './CounterStack.vue'
 import DiceRow from './DiceRow.vue'
 import RoundPanel from './RoundPanel.vue'
 import ScoreBoard from './ScoreBoard.vue'
+import { isMuted, setMuted } from '../sound.js'
 
 export default {
   name: 'GameScreen',
   components: { CounterStack, DiceRow, RoundPanel, ScoreBoard },
+  data () {
+    return {
+      muted: isMuted()
+    }
+  },
   computed: {
     game () {
       return this.$store.state.session.session.game
@@ -59,6 +69,11 @@ export default {
       return this.$store.state.session.you
     }
   },
+  watch: {
+    muted (muted) {
+      setMuted(muted)
+    }
+  },
   mounted () {
     this.$refs.heading.focus()
   }
@@ -66,6 +81,27 @@ export default {
 </script>
 
 <style scoped>
+.mute {
+  margin: 1rem 0 0;
+}
+
+.mute label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.mute input {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--brass);
+  /* Light boxes stand out on the dark wood, as the dice checkboxes do on leather */
+  color-scheme: light;
+}
+
 /* The player whose Turn it is sits under the lamp. The text says so too. */
 .seats li {
   padding-inline-start: 0.5rem;

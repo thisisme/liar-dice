@@ -9,19 +9,36 @@
   <GameScreen v-else-if="gameStarted" />
   <WaitingList v-else-if="joined" />
   <FrontPage v-else />
+  <!-- Here, so that each moment plays to its end also when the screen changes, as when the
+       Host plays again right after the last Challenge -->
+  <TableMoment
+    v-for="{ moments, id } in playing"
+    :key="id"
+    :moments="moments"
+    @done="playing = playing.filter(other => other.id !== id)"
+  />
 </template>
 
 <script>
 import FrontPage from './components/FrontPage.vue'
 import GameScreen from './components/GameScreen.vue'
 import SeatElsewhere from './components/SeatElsewhere.vue'
+import TableMoment from './components/TableMoment.vue'
 import WaitingList from './components/WaitingList.vue'
+import { listenForPlayer, playSound } from './sound.js'
+import { momentsBetween } from './table-moments.js'
 
 export default {
   name: 'app',
-  components: { FrontPage, GameScreen, SeatElsewhere, WaitingList },
+  components: { FrontPage, GameScreen, SeatElsewhere, TableMoment, WaitingList },
   data () {
-    return { connectionStatus: '' }
+    return {
+      connectionStatus: '',
+      // The physical moments that are playing, as { moments, id }, each until it is done:
+      // the next throw can come before a Challenge has shown its Counter drop.
+      playing: [],
+      played: 0
+    }
   },
   computed: {
     joined () {
@@ -41,6 +58,9 @@ export default {
     },
     addressCode () {
       return this.$store.state.session.addressCode
+    },
+    game () {
+      return this.$store.state.session.session?.game ?? null
     }
   },
   watch: {
@@ -53,11 +73,20 @@ export default {
     offline (offline, before) {
       this.connectionStatus = before === 'lost' && !offline ? 'You are connected again.' : ''
     },
+    // Nothing plays when a Game starts or ends, or when this page opens one.
+    game (game, before) {
+      const moments = game && before ? momentsBetween(before, game) : []
+      if (!moments.length) return
+      this.played++
+      this.playing = [...this.playing, { moments, id: this.played }]
+      for (const { name } of moments) playSound(name)
+    },
     addressCode (code) {
       history.replaceState(null, '', code ? `/?code=${encodeURIComponent(code)}` : '/')
     }
   },
   created () {
+    listenForPlayer()
     this.$store.dispatch('session/connect')
   }
 }

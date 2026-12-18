@@ -59,7 +59,8 @@
         :previous="game.announcement"
         @announce="({ hand, faces }) => play({ type: 'announce', hand, faces })"
       />
-      <p v-else>{{ turnName }} is choosing a hand to announce.</p>
+      <!-- Says what the cup or die showed: no moment is only a picture or a sound -->
+      <p v-else>{{ turnName }} {{ game.announcement ? 'accepted and is choosing a higher' : 'rolled the dice and is choosing a' }} hand to announce.</p>
     </template>
     <template v-else-if="game.phase === 'respond'">
       <template v-if="yourTurn">

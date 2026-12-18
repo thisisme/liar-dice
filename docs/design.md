@@ -38,6 +38,25 @@ All of it was drawn for this project as SVG by hand, in `src/assets/table/`. No 
 
 `src/assets/logo.png` is from the original project and is not shown on any screen.
 
+## Moments and sound
+
+Short physical moments play on every device, over the middle of the screen (`src/components/TableMoment.vue`). Which change of the Game shows which moment is in `src/table-moments.js`.
+
+| Moment | When | Length |
+| --- | --- | --- |
+| The cup rattles and slams down | The starter's throw, and each Hidden roll | 1.1 s |
+| A die tumbles to a stop, showing its face | Each Open roll | 1 s |
+| The cup lifts slowly | A Challenge | 2 s |
+| A brass Counter drops into the Pot, once the cup is up | A Challenge | 1.45 s from the Challenge |
+
+- None of them slows play: they let every click and tap through, and only show what the text of the Round already says. They are hidden from screen readers.
+- Each plays to its end: a moment that comes sooner, as when the next starter rolls right after a Challenge, plays alongside it, and a change of screen, as when the Host plays again right after the last Challenge, does not stop it. `src/App.vue` plays them for that reason.
+- A device that asks for reduced motion gets each moment without movement: it only shows and fades.
+- Each player can mute the sounds with "Mute sounds" on the Game screen. Their browser keeps the choice.
+- No background music or ambience.
+
+All the sounds were made for this project. `src/sound.js` puts each one together from noise and tones with the Web Audio API when it plays, in time with its moment, so there are no sound files. A browser plays sound only after the player has touched the page or pressed a key on it, so a page that was just opened or reloaded stays silent until then.
+
 ## Screens
 
 Phone-size screenshots (375px wide) of each screen are in [`screens/`](screens/), taken from the production build with real dice. They show the design when issue #45 was done and are not kept up to date.
