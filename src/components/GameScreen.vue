@@ -1,10 +1,11 @@
 <template>
   <main>
     <h1 ref="heading" tabindex="-1">{{ over ? 'Game over' : 'Game in progress' }}</h1>
+    <RoundPanel />
+    <!-- After the Round, so that its controls come first by keyboard -->
     <p class="mute">
       <label><input v-model="muted" type="checkbox"> Mute sounds</label>
     </p>
-    <RoundPanel />
     <TableMoment v-if="moment" :key="moment.id" :moments="moment.moments" @done="moment = null" />
     <ScoreBoard v-if="over" />
 
@@ -93,7 +94,7 @@ export default {
 
 <style scoped>
 .mute {
-  margin: -0.5rem 0 0;
+  margin: 1rem 0 0;
 }
 
 .mute label {
