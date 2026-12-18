@@ -20,6 +20,8 @@ npm run serve                     # client and game server on http://localhost:8
 
 `npm run serve` and `npm run preview` both run the game server inside Vite, at `/ws` on the same port (see `vite.config.mjs`).
 
+`npm start` is the production server (`server/start.mjs`): after `npm run build` it serves `dist`, `/ws` and a `/health` check on `PORT` (8080 by default), without Vite. `Dockerfile` builds it into a container, and `docs/deployment.md` has the owner's Coolify steps. Keep the runtime image to `server/`, `shared/`, `dist/` and the production dependencies: the server must not import anything else.
+
 ## Verification
 
 A change is verified when all of these pass:
