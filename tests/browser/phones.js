@@ -32,17 +32,22 @@ export async function openPhone (browser, url = '/', options) {
 }
 
 // Puts the connection of a page in the hands of the test: `cut` loses it as a network
-// does, `silence` leaves it open with nothing coming through, `deafen` with nothing coming
-// from the server, `restore` lets new ones work.
+// does, `silence` leaves it open with nothing coming through, `restore` lets new ones work.
+// `hold` keeps what the server sends, and resolves once there is something, until `release`.
 export async function controlConnection (page) {
   let blocked = false
   let routes = []
   await page.routeWebSocket('**/ws', route => {
     if (blocked) return route.close()
-    const connection = { route, server: route.connectToServer(), silent: false, deaf: false }
+    const connection = { route, server: route.connectToServer(), silent: false, held: null }
     routes.push(connection)
     route.onMessage(message => { if (!connection.silent) connection.server.send(message) })
-    connection.server.onMessage(message => { if (!connection.silent && !connection.deaf) route.send(message) })
+    connection.server.onMessage(message => {
+      if (connection.silent) return
+      if (!connection.held || JSON.parse(message).type === 'pong') return route.send(message)
+      connection.held.push(message)
+      connection.onHeld()
+    })
   })
   return {
     async cut () {
@@ -53,8 +58,16 @@ export async function controlConnection (page) {
     silence () {
       routes.forEach(connection => { connection.silent = true })
     },
-    deafen () {
-      routes.forEach(connection => { connection.deaf = true })
+    hold () {
+      return new Promise(resolve => {
+        routes.forEach(connection => Object.assign(connection, { held: [], onHeld: resolve }))
+      })
+    },
+    release () {
+      for (const connection of routes) {
+        connection.held.forEach(message => connection.route.send(message))
+        connection.held = null
+      }
     },
     restore () {
       blocked = false

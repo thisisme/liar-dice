@@ -143,6 +143,24 @@ describe('the key of a seat that was taken away', () => {
     await expectNoSeatWith(table, key)
   })
 
+  test('gives no seat after a removal either if it was proposed by a Join that gave the player their seat back', async () => {
+    const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
+    await playAgain(table)
+    const key = await table.leave('Bo')
+    const proposed = 'b'.repeat(22)
+    const bo = await table.server.connect()
+    bo.send({ type: 'join', code: table.code, name: 'Bo', key: proposed, keys: [key], opening: 1000000 })
+    expect(await bo.next()).toMatchObject({ type: 'session', you: 1, key })
+    await table.phones.Anna.next('session')
+    // Only the key of the seat opens it.
+    expect(await (await table.server.connect()).open(table.code, proposed)).toEqual({ type: 'invited' })
+    table.phones.Bo = bo
+    await table.leave('Bo')
+    await table.act('Anna', remove('Bo'))
+
+    await expectNoSeatWith(table, proposed)
+  })
+
   test('gives no seat after "Play again" left the player out', async () => {
     const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
     await table.act('Anna', roll)

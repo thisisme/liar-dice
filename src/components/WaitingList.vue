@@ -90,7 +90,7 @@ export default {
       return error?.form === 'start' ? error : null
     },
     removeError () {
-      return this.$store.getters['session/removeError']
+      return this.$store.state.session.removeError?.message
     },
     startDescription () {
       const ids = []

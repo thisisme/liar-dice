@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test'
 import { controlConnection, openPhone, test } from './phones.js'
 import {
-  button, counters, expectDice, expectEveryScreenGood, FIVE_ACES, hiddenDice, openDice, openSession, PAIR_OF_TENS,
+  button, counters, expectDice, expectEveryScreenGood, FIVE_ACES, hiddenDice, join, openDice, openSession, PAIR_OF_TENS,
   readOut, startGame, stopServer, turnHeading, yourDice
 } from './game-table.js'
 
@@ -183,9 +183,11 @@ test('removing the starter before the first roll cancels the Round on every scre
   for (const page of [bo, cleo]) await expect(page.getByText(cancelled, { exact: true })).toBeVisible()
 })
 
-test('a removal that was sent just after the player returned is refused, and says why', async ({ browser, baseURL }) => {
-  const { phones: [anna, bo], link } = await startGame(browser, baseURL, [])
+test('a removal that arrives just after the player returned is refused, and the reason stays while the Host plays on', async ({ browser, baseURL }) => {
+  const { phones: [anna, bo], link } = await startGame(browser, baseURL, [FIVE_ACES])
   const context = await leave(bo, 'Bo', anna)
+  const connection = await controlConnection(anna)
+  await anna.reload()
   // The request leaves the Host's phone, and arrives once Bo is back.
   await anna.evaluate(() => {
     const { send } = WebSocket.prototype
@@ -200,11 +202,42 @@ test('a removal that was sent just after the player returned is refused, and say
   await expect(readOut(anna)).toHaveText('Bo is back.')
   await expect(anna.getByRole('heading', { name: 'Play order' })).toBeFocused()
 
+  const held = connection.hold()
   await anna.evaluate(() => window.arrive())
+  await button(anna, 'Roll the dice').click()
+  await held
+  connection.release()
 
-  await expect(anna.getByRole('alert').filter({ hasText: 'Bo is connected, so you cannot remove them.' })).toBeVisible()
+  await expect(hiddenDice(anna)).toHaveCount(5)
+  const reason = anna.getByRole('alert').filter({ hasText: 'Bo is connected, so you cannot remove them.' })
+  await expect(reason).toBeVisible()
   await expectEveryScreenGood(anna)
   await expect(counters(again)).toHaveText([/3 counters/, /3 counters/])
+  await button(anna, 'Announce').click()
+  await expect(reason).toHaveCount(0)
+})
+
+test('the Host can act while removals wait for their answers', async ({ browser, baseURL }) => {
+  const { phones: [anna, bo, cleo, dilan] } = await startGame(browser, baseURL, [FIVE_ACES], { names: ['Anna', 'Bo', 'Cleo', 'Dilan'] })
+  // Bo leaves too, so that Anna stays the Host when the page is reloaded.
+  await leave(bo, 'Bo', anna)
+  await leave(cleo, 'Cleo', anna)
+  await leave(dilan, 'Dilan', anna)
+  const connection = await controlConnection(anna)
+  await anna.reload()
+  await expect(button(anna, 'Remove Dilan')).toBeVisible()
+  const held = connection.hold()
+
+  await button(anna, 'Remove Cleo').dblclick()
+  await button(anna, 'Remove Dilan').click()
+  await button(anna, 'Roll the dice').click()
+  await held
+  connection.release()
+
+  await expectDice(hiddenDice(anna), Array(5).fill('Ace'))
+  await expect(turnHeading(anna)).toBeFocused()
+  for (const place of [2, 3]) await expect(counters(anna).nth(place)).toContainText('Out Removed')
+  for (const alert of await anna.getByRole('alert').all()) await expect(alert).toBeEmpty()
 })
 
 test('a removal whose answer is lost counts once, and the Host sees it when they are back', async ({ browser, baseURL }) => {
@@ -213,10 +246,9 @@ test('a removal whose answer is lost counts once, and the Host sees it when they
   const connection = await controlConnection(anna)
   await anna.reload()
   await expect(button(anna, 'Remove Bo')).toBeVisible()
-  connection.deafen()
+  const held = connection.hold()
   await button(anna, 'Remove Bo').click()
-  // Time for the request to arrive.
-  await anna.waitForTimeout(200)
+  await held
   await expect(turnHeading(anna)).toHaveText('Your turn')
 
   await connection.cut()
@@ -228,16 +260,40 @@ test('a removal whose answer is lost counts once, and the Host sees it when they
   await expect(anna.getByText('You are not connected to the game.')).toHaveCount(0)
 })
 
-for (const how of ['by link', 'by code']) {
-  test(`a player who was removed before their Join was answered does not come back by themselves: ${how}`, async ({ browser, baseURL }) => {
+async function openForm (page, link, how) {
+  await page.goto(how === 'by link' ? link : new URL('/', link).href)
+  const form = how === 'by link' ? page : page.getByRole('region', { name: 'Join a session' })
+  if (how === 'by code') await form.getByLabel('Session code').fill(new URL(link).searchParams.get('code'))
+  await form.getByLabel('Your name').fill('Bo')
+  return form
+}
+
+async function expectToldAndFreeToJoin (bo, anna) {
+  await expect(bo.getByRole('heading', { name: /^Join session / })).toBeVisible()
+  await expect(bo.getByLabel('Your name')).toHaveAccessibleDescription(NO_LONGER)
+  await expect(bo.getByLabel('Your name')).toBeFocused()
+  await expect(bo.getByRole('alert')).toHaveText(NO_LONGER)
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
+  // They can still choose to.
+  await bo.getByLabel('Your name').fill('Bo')
+  await button(bo, 'Join session').click()
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+  await bo.reload()
+  await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+}
+
+for (const [how, seated] of [['by link', false], ['by code', false], ['by code', true]]) {
+  test(`a player who was removed before their Join was answered does not come back by themselves: ${how}${seated ? ', with a seat from before' : ''}`, async ({ browser, baseURL }) => {
     const { phones: [anna], link } = await openSession(browser, baseURL, [], { names: ['Anna'] })
     const bo = await openPhone(browser, 'about:blank')
     const connection = await controlConnection(bo)
-    await bo.goto(how === 'by link' ? link : new URL('/', link).href)
-    const form = how === 'by link' ? bo : bo.getByRole('region', { name: 'Join a session' })
-    if (how === 'by code') await form.getByLabel('Session code').fill(new URL(link).searchParams.get('code'))
-    await form.getByLabel('Your name').fill('Bo')
-    connection.deafen()
+    if (seated) {
+      await join(bo, link, 'Bo')
+      await bo.goto('about:blank')
+      await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo Disconnected Remove Bo'])
+    }
+    const form = await openForm(bo, link, how)
+    connection.hold()
     await button(form, 'Join session').click()
     await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
     await connection.cut()
@@ -246,16 +302,37 @@ for (const how of ['by link', 'by code']) {
 
     connection.restore()
 
-    await expect(bo.getByRole('heading', { name: /^Join session / })).toBeVisible()
-    await expect(bo.getByLabel('Your name')).toHaveAccessibleDescription(NO_LONGER)
-    await expect(bo.getByRole('alert')).toHaveText(NO_LONGER)
+    await expectToldAndFreeToJoin(bo, anna)
+  })
+
+  if (seated) continue
+  test(`a player who was removed after a Join that arrived late is told, and does not come back by the Join sent again: ${how}`, async ({ browser, baseURL }) => {
+    const { phones: [anna], link } = await openSession(browser, baseURL, [], { names: ['Anna'] })
+    const bo = await openPhone(browser, 'about:blank')
+    // Each Join waits until the test lets it through.
+    const joins = []
+    await bo.routeWebSocket('**/ws', route => {
+      const server = route.connectToServer()
+      // The server does not notice that the page closed the connection.
+      route.onClose(() => {})
+      route.onMessage(message => {
+        if (JSON.parse(message).type !== 'join' || joins.length === 2) return server.send(message)
+        joins.push({ route, server, arrive: () => server.send(message) })
+      })
+    })
+    await button(await openForm(bo, link, how), 'Join session').click()
+    await expect.poll(() => joins.length).toBe(1)
+    await joins[0].route.close()
+    await expect.poll(() => joins.length).toBe(2)
+    joins[0].arrive()
+    await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
+    await joins[0].server.close()
+    await button(anna, 'Remove Bo').click()
     await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
-    // They can still choose to.
-    await bo.getByLabel('Your name').fill('Bo')
-    await button(bo, 'Join session').click()
-    await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
-    await bo.reload()
-    await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
+
+    joins[1].arrive()
+
+    await expectToldAndFreeToJoin(bo, anna)
   })
 }
 

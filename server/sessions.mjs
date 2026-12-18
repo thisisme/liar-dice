@@ -27,9 +27,11 @@ const newKey = () => randomBytes(16).toString('base64url')
 // A player as they join a Session. Only their own device knows the key, which gives
 // them their seat back on another connection. A browser numbers its pages in the order
 // they were opened or last joined: `opening` is the number of the one that has the seat.
-// `request` is the number of the message with which that page last got it.
+// `request` is the number of the message with which that page last got it. `joinKeys` are
+// the keys that were proposed by Joins which gave the player this seat back. They do not
+// open it.
 function newPlayer (name, device, { key = newKey(), opening }, request) {
-  return { name, device, opening: Number.isSafeInteger(opening) ? opening : 0, request, key, gamesWon: 0 }
+  return { name, device, opening: Number.isSafeInteger(opening) ? opening : 0, request, key, joinKeys: [], gamesWon: 0 }
 }
 
 function hasOnly (message, fields) {
@@ -115,9 +117,9 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   }
 
   // Takes the seat of a player away for good. Their page may still send its Join again, if
-  // the answer was lost, so the key must not give them another seat.
+  // the answer was lost, so no key of such a Join may give them another seat.
   function endSeat (session, player) {
-    session.oldKeys.add(player.key)
+    for (const key of [player.key, ...player.joinKeys]) session.oldKeys.add(key)
     player.key = null
   }
 
@@ -173,7 +175,11 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     // The same request again, as its answer was lost, or a browser that has a seat already.
     // That player keeps the name they first joined with.
     const you = placeWithKey(session, [message.key, ...message.keys ?? []])
-    if (you !== -1) return takeSeat(device, session, you, message.opening, request)
+    if (you !== -1) {
+      const { key, joinKeys } = session.players[you]
+      if (message.key !== key && !joinKeys.includes(message.key)) joinKeys.push(message.key)
+      return takeSeat(device, session, you, message.opening, request)
+    }
     if (session.oldKeys.has(message.key)) return invite(device, session, message.key)
     if (session.game) return refuse(device, 'game-in-progress', 'This game has already started.')
     if (session.players.length >= MAX_PLAYERS) {

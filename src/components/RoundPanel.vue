@@ -325,9 +325,7 @@ export default {
     },
     play (message) {
       this.$store.dispatch('session/play', message)
-      // Nothing is sent while another form, such as to remove a player, waits for its answer.
-      const { pending, form } = this.$store.state.session
-      this.acted = pending && form === 'turn'
+      this.acted = this.$store.state.session.pending
     }
   }
 }

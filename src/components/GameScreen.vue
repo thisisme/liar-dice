@@ -56,7 +56,7 @@ export default {
       return this.$store.state.session.you
     },
     removeError () {
-      return this.$store.getters['session/removeError']
+      return this.$store.state.session.removeError?.message
     }
   },
   mounted () {
