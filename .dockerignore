@@ -1,0 +1,12 @@
+# Keep the build context to the sources: dependencies and the build are made inside.
+.git
+.claude
+.scratch
+node_modules
+dist
+test-results
+playwright-report
+.env
+.env.*
+*.log
+.DS_Store

@@ -29,6 +29,12 @@ npm run build
 npm run preview
 ```
 
+### Runs the production server
+After `npm run build`, serves the built client and the game server on one port: `PORT`, or 8080 by default, with a health check at `/health`. `Dockerfile` builds the same into a container. To put it online with Coolify, see [docs/deployment.md](docs/deployment.md). A restart ends all Sessions.
+```
+npm start
+```
+
 ### Runs the tests
 Server tests with Vitest, then browser tests with Playwright and axe-core at phone size. The browser tests need Playwright's Chromium, installed once per machine:
 ```

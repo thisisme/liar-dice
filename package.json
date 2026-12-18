@@ -9,6 +9,7 @@
     "serve": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "start": "node server/start.mjs",
     "lint": "eslint . --fix",
     "test": "vitest run && playwright test",
     "test:server": "vitest run",
