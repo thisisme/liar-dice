@@ -217,6 +217,18 @@ button:disabled {
   font-weight: 600;
 }
 
+.notice {
+  margin: 0 0 1rem;
+  padding: 0.75rem;
+  border: 2px solid var(--accent);
+  border-radius: 0.25rem;
+  background: #fff;
+}
+
+.notice strong {
+  display: block;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
