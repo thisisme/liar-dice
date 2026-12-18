@@ -6,12 +6,6 @@
     <p class="mute">
       <label><input v-model="muted" type="checkbox"> Mute sounds</label>
     </p>
-    <TableMoment
-      v-for="{ moments, id } in playing"
-      :key="id"
-      :moments="moments"
-      @done="playing = playing.filter(other => other.id !== id)"
-    />
     <ScoreBoard v-if="over" />
 
     <h2 id="play-order-heading">Play order</h2>
@@ -51,20 +45,14 @@ import CounterStack from './CounterStack.vue'
 import DiceRow from './DiceRow.vue'
 import RoundPanel from './RoundPanel.vue'
 import ScoreBoard from './ScoreBoard.vue'
-import TableMoment from './TableMoment.vue'
-import { isMuted, playSound, setMuted } from '../sound.js'
-import { momentsBetween } from '../table-moments.js'
+import { isMuted, setMuted } from '../sound.js'
 
 export default {
   name: 'GameScreen',
-  components: { CounterStack, DiceRow, RoundPanel, ScoreBoard, TableMoment },
+  components: { CounterStack, DiceRow, RoundPanel, ScoreBoard },
   data () {
     return {
-      muted: isMuted(),
-      // The moments that are playing, as { moments, id }, each until it is done: the next
-      // throw can come before a Challenge has shown its Counter drop.
-      playing: [],
-      played: 0
+      muted: isMuted()
     }
   },
   computed: {
@@ -84,14 +72,6 @@ export default {
   watch: {
     muted (muted) {
       setMuted(muted)
-    },
-    game (game, before) {
-      // There is no Game once the Host plays again.
-      const moments = game && before ? momentsBetween(before, game) : []
-      if (!moments.length) return
-      this.played++
-      this.playing = [...this.playing, { moments, id: this.played }]
-      for (const { name } of moments) playSound(name)
     }
   },
   mounted () {

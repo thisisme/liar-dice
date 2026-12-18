@@ -50,7 +50,7 @@ Short physical moments play on every device, over the middle of the screen (`src
 | A brass Counter drops into the Pot, once the cup is up | A Challenge | 1.45 s from the Challenge |
 
 - None of them slows play: they let every click and tap through, and only show what the text of the Round already says. They are hidden from screen readers.
-- Each plays to its end: a moment that comes sooner, as when the next starter rolls right after a Challenge, plays alongside it.
+- Each plays to its end: a moment that comes sooner, as when the next starter rolls right after a Challenge, plays alongside it, and a change of screen, as when the Host plays again right after the last Challenge, does not stop it. `src/App.vue` plays them for that reason.
 - A device that asks for reduced motion gets each moment without movement: it only shows and fades.
 - Each player can mute the sounds with "Mute sounds" on the Game screen. Their browser keeps the choice.
 - No background music or ambience.

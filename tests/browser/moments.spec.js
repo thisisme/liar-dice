@@ -5,17 +5,26 @@ import { button, expectEveryScreenGood, PAIR_OF_TENS, startGame, stopServer, you
 test.afterEach(stopServer)
 
 // Counts the sounds a phone plays: each sound starts one or more sources, and a page that
-// the player has not touched yet cannot play any.
+// the player has not touched yet cannot play any. Keeps how long after it was started each
+// source sounds, in seconds.
 function countSounds () {
   window.soundsPlayed = 0
-  const start = AudioScheduledSourceNode.prototype.start
-  AudioScheduledSourceNode.prototype.start = function (...args) {
-    if (this.context.state === 'running') window.soundsPlayed++
-    return start.apply(this, args)
+  window.soundTimes = []
+  // Noise has its own `start`, tones that of every source.
+  for (const { prototype } of [AudioScheduledSourceNode, AudioBufferSourceNode]) {
+    const start = prototype.start
+    prototype.start = function (when = 0, ...args) {
+      if (this.context.state === 'running') {
+        window.soundsPlayed++
+        window.soundTimes.push(Math.max(0, when - this.context.currentTime))
+      }
+      return start.call(this, when, ...args)
+    }
   }
 }
 
 const soundsPlayed = page => page.evaluate(() => window.soundsPlayed)
+const soundTimes = page => page.evaluate(() => window.soundTimes)
 const moment = (page, name) => page.locator(`[data-moment="${name}"]`)
 
 // How long a moment takes on the screen from its start, in milliseconds.
@@ -65,7 +74,14 @@ test('every phone shows and plays each moment of a Round, and each is short', as
   await expectMoments(phones, () => button(bo, 'Hidden roll').click(), { 'cup-slam': 1500 })
   await button(bo, 'Announce').click()
 
+  const heard = await Promise.all(phones.map(async page => (await soundTimes(page)).length))
   await expectMoments(phones, () => button(anna, 'Challenge').click(), { 'cup-lift': 2500, 'counter-drop': 1500 })
+  // Each has its own sound: the cup lifts first, and the Counter lands once it is up.
+  for (const [index, page] of phones.entries()) {
+    const times = (await soundTimes(page)).slice(heard[index])
+    expect(times.some(time => time < 1)).toBe(true)
+    expect(times.some(time => time > 1.1)).toBe(true)
+  }
   await expectEveryScreenGood(anna, bo)
 })
 
@@ -125,6 +141,21 @@ test('play goes on while a moment shows', async ({ browser, baseURL }) => {
 
   // The next throw does not cut short the Challenge: its Counter still drops.
   for (const page of [anna, bo]) {
+    await expect.poll(() => moment(page, 'counter-drop').evaluate(counter => Number(getComputedStyle(counter).opacity)))
+      .toBeGreaterThan(0)
+  }
+})
+
+test('playing again right after the last Challenge keeps its Counter drop', async ({ browser, baseURL }) => {
+  const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS], { counters: 1 })
+  await button(anna, 'Roll the dice').click()
+  await button(anna, 'Announce').click()
+  for (const page of [anna, bo]) await expect(moment(page, 'cup-slam')).toHaveCount(0)
+  await button(bo, 'Challenge').click()
+
+  await button(anna, 'Play again').click({ timeout: 800 })
+  for (const page of [anna, bo]) {
+    await expect(page.getByRole('heading', { name: 'Waiting for players' })).toBeVisible()
     await expect.poll(() => moment(page, 'counter-drop').evaluate(counter => Number(getComputedStyle(counter).opacity)))
       .toBeGreaterThan(0)
   }

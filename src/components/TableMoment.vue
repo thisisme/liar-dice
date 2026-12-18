@@ -32,10 +32,15 @@ export default {
     this.IMAGES = IMAGES
   },
   mounted () {
-    if (!this.$el.getAnimations) return setTimeout(() => this.$emit('done'), 2500)
-    // An animation that ends early, as the next moment replaces this one, is not waited for.
+    // At the latest after the longest moment, also if a browser cannot tell when its
+    // animations end or cancels one, as when the device changes its reduced motion setting.
+    this.timer = setTimeout(() => this.$emit('done'), 3000)
+    if (!this.$el.getAnimations) return
     Promise.all(this.$el.getAnimations({ subtree: true }).map(({ finished }) => finished))
       .then(() => this.$emit('done'), () => {})
+  },
+  unmounted () {
+    clearTimeout(this.timer)
   }
 }
 </script>
