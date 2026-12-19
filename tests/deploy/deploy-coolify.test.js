@@ -1,10 +1,10 @@
 // The release workflow's deploy step (scripts/deploy-coolify.mjs), run as the workflow
 // runs it, against a fake Coolify API that records what it was asked.
-import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'vitest'
+import { runScript } from './run-script.js'
 
 const script = fileURLToPath(new URL('../../scripts/deploy-coolify.mjs', import.meta.url))
 
@@ -23,8 +23,10 @@ afterEach(async () => {
 // the last one repeated; `commit` is the commit Coolify reports for the deployment.
 // `earlier` are the statuses of an earlier deployment of the application in the same way,
 // one per listing of the application's deployments (null: one without a status), and
-// `newer` is how many finished deployments the listing shows before it.
-async function fakeCoolify ({ statuses = ['queued', 'in_progress', 'finished'], commit = releaseSha, earlier = ['finished'], newer = 0, answer } = {}) {
+// `newer` is how many finished deployments the listing shows before it. A page holds at
+// most `pageLimit` deployments, whatever was asked, and `hidden` more are counted but
+// never listed.
+async function fakeCoolify ({ statuses = ['queued', 'in_progress', 'finished'], commit = releaseSha, earlier = ['finished'], newer = 0, pageLimit = Infinity, hidden = 0, answer } = {}) {
   const requests = []
   const application = { git_commit_sha: 'HEAD' }
   let statusRequests = 0
@@ -48,7 +50,7 @@ async function fakeCoolify ({ statuses = ['queued', 'in_progress', 'finished'], 
       const status = earlier[Math.min(listRequests - 1, earlier.length - 1)]
       const older = { deployment_uuid: 'earlier-deployment', commit: 'fedcba9876543210fedcba9876543210fedcba98', ...(status !== null && { status }) }
       const all = [...Array.from({ length: newer }, (_, i) => ({ deployment_uuid: `newer-${i}`, status: 'finished', commit: releaseSha })), older]
-      return send(200, { count: all.length, deployments: all.slice(skip, skip + take) })
+      return send(200, { count: all.length + hidden, deployments: all.slice(skip, skip + Math.min(take, pageLimit)) })
     }
     if (request.method === 'PATCH' && url.pathname === `/api/v1/applications/${appUuid}`) {
       Object.assign(application, JSON.parse(body))
@@ -70,24 +72,14 @@ async function fakeCoolify ({ statuses = ['queued', 'in_progress', 'finished'], 
 }
 
 // Runs the deploy step with these settings; resolves with its exit code and output.
-async function deploy (env) {
-  const child = spawn(process.execPath, [script], {
-    env: {
-      PATH: process.env.PATH,
-      COOLIFY_APP_UUID: appUuid,
-      COOLIFY_TOKEN: token,
-      RELEASE_SHA: releaseSha,
-      POLL_INTERVAL_SECONDS: '0.01',
-      ...env
-    },
-    stdio: ['ignore', 'pipe', 'pipe']
+function deploy (env) {
+  return runScript(script, {
+    COOLIFY_APP_UUID: appUuid,
+    COOLIFY_TOKEN: token,
+    RELEASE_SHA: releaseSha,
+    POLL_INTERVAL_SECONDS: '0.01',
+    ...env
   })
-  let output = ''
-  child.stdout.setEncoding('utf8').on('data', data => { output += data })
-  child.stderr.setEncoding('utf8').on('data', data => { output += data })
-  // After 'close', not 'exit', all the output has arrived.
-  const [code] = await once(child, 'close')
-  return { code, output }
 }
 
 test('sets the release commit on the application, deploys it and waits until Coolify has finished that commit', async () => {
@@ -264,5 +256,26 @@ test.each([
 
   expect(code).toBe(1)
   expect(output).toContain(`Checking for earlier deployments: Coolify lists a deployment with ${described}`)
+  expect(coolify.requests.every(r => r.method === 'GET' && r.url.startsWith('/api/v1/deployments/applications/'))).toBe(true)
+})
+
+test('keeps listing until it has as many deployments as Coolify counts, when pages are shorter than asked', async () => {
+  const coolify = await fakeCoolify({ newer: 25, pageLimit: 10, earlier: ['in_progress', 'finished'] })
+
+  const { code, output } = await deploy({ COOLIFY_URL: coolify.url })
+
+  expect(code, output).toBe(0)
+  const lists = coolify.requests.slice(0, coolify.requests.findIndex(r => r.method === 'PATCH')).map(r => r.url)
+  expect(lists).toEqual([0, 10, 20, 0, 10, 20].map(skip => `/api/v1/deployments/applications/${appUuid}?skip=${skip}&take=50`))
+  expect(output).toContain('An earlier deployment of the application is still in_progress: waiting for it to end.')
+})
+
+test('fails without changing the application when the listing ends before the count Coolify gives', async () => {
+  const coolify = await fakeCoolify({ newer: 9, hidden: 1 })
+
+  const { code, output } = await deploy({ COOLIFY_URL: coolify.url })
+
+  expect(code).toBe(1)
+  expect(output).toContain('Checking for earlier deployments: Coolify counts 11 deployments of the application but listed only 10.')
   expect(coolify.requests.every(r => r.method === 'GET' && r.url.startsWith('/api/v1/deployments/applications/'))).toBe(true)
 })

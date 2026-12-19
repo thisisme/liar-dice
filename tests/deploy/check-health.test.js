@@ -1,10 +1,10 @@
 // The release workflow's health check (scripts/check-health.mjs), run as the workflow runs it.
-import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'vitest'
 import { startProductionServer } from '../../server/production.mjs'
+import { runScript } from './run-script.js'
 
 const script = fileURLToPath(new URL('../../scripts/check-health.mjs', import.meta.url))
 
@@ -28,17 +28,8 @@ async function site (answers) {
   return `http://127.0.0.1:${server.address().port}`
 }
 
-async function checkHealth (env) {
-  const child = spawn(process.execPath, [script], {
-    env: { PATH: process.env.PATH, POLL_INTERVAL_SECONDS: '0.01', ...env },
-    stdio: ['ignore', 'pipe', 'pipe']
-  })
-  let output = ''
-  child.stdout.setEncoding('utf8').on('data', data => { output += data })
-  child.stderr.setEncoding('utf8').on('data', data => { output += data })
-  // After 'close', not 'exit', all the output has arrived.
-  const [code] = await once(child, 'close')
-  return { code, output }
+function checkHealth (env) {
+  return runScript(script, { POLL_INTERVAL_SECONDS: '0.01', ...env })
 }
 
 test('passes against the game server once its health check answers ok', async () => {

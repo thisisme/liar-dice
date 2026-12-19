@@ -89,12 +89,13 @@ Only one deployment runs at a time, and a running one is never cancelled. GitHub
 | `Missing settings` | The `production` environment lacks one of the secrets in the table. |
 | `could not reach the Coolify API` | `COOLIFY_URL`, the Tailscale settings, or Coolify's API allowlist. |
 | `the Coolify API answered 401` or `403` | The token, its permissions, or whether the API is enabled. |
-| `the Coolify API answered 404` | The application's UUID, or a team the token does not belong to. |
+| `the Coolify API answered 404` | The application's UUID, or a team the token does not belong to. If it is `Checking for earlier deployments` that fails, Coolify may be too old to list an application's deployments (`/api/v1/deployments/applications/…`): update it. |
 | `ended as failed` | The deployment's log in Coolify, usually a build that fails there but not on GitHub, or Coolify unable to fetch the commit. |
 | `Coolify finished a deployment of commit …, not of the release commit` | Something else deployed meanwhile, such as Auto Deploy or a deployment started by hand. Turn those off and re-run the failed job. |
 | `did not end within 1800 seconds` | The deployment may still be running in Coolify. Wait until it ends there before you re-run the job or publish again. |
 | `An earlier deployment of the application did not end` | A deployment in Coolify has been queued or running for over 30 minutes. Nothing was changed. Let it end, or cancel it in Coolify, then re-run the failed job. |
 | `Coolify lists a deployment with no status` or `with the unknown status` | Coolify's list of the application's deployments has one the script cannot tell has ended, perhaps from a newer Coolify version. Nothing was changed. Check the deployments in Coolify; once none is running, you can set the commit and deploy there by hand (see **Roll back**), and report the status so the script can learn it. |
+| `Coolify counts … deployments of the application but listed only …` | Coolify's list of deployments ended early, so the script cannot tell that none is running. Nothing was changed. Re-run the failed job; if it happens again, check the deployments in Coolify as in the row above. |
 | `did not answer ok` after a finished deployment | The domain, the proxy and the container's log in Coolify. |
 
 To try again after fixing a setting, open the failed run and choose **Re-run failed jobs**. A run that times out or is cancelled on GitHub does not stop a deployment already running in Coolify; the next run waits for it.

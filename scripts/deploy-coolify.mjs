@@ -123,19 +123,28 @@ async function poll (settings, check, timeoutMessage) {
 }
 
 // Every deployment of the application that Coolify lists, page by page, with no request
-// outlasting `timeout` milliseconds from now.
+// outlasting `timeout` milliseconds from now. Each page starts after the deployments
+// already received, as Coolify may send fewer than asked.
 async function listDeployments (settings, what, timeout) {
   const until = Date.now() + timeout
   const all = []
   for (let page = 0; page < maxPages; page++) {
-    const answer = await coolify(settings, what, 'GET', `deployments/applications/${encodeURIComponent(settings.appUuid)}?skip=${page * pageSize}&take=${pageSize}`, { timeout: Math.max(until - Date.now(), 1) })
+    const answer = await coolify(settings, what, 'GET', `deployments/applications/${encodeURIComponent(settings.appUuid)}?skip=${all.length}&take=${pageSize}`, { timeout: Math.max(until - Date.now(), 1) })
     const deployments = Array.isArray(answer) ? answer : answer?.deployments
     if (!Array.isArray(deployments)) throw new DeployError(`${what}: Coolify did not answer with a list of deployments.`)
     all.push(...deployments)
-    // A short page is the last; a long one means that Coolify ignored the paging and sent them all.
-    if (deployments.length !== pageSize || (Number.isInteger(answer?.count) && all.length >= answer.count)) return all
+    const count = Number.isInteger(answer?.count) ? answer.count : undefined
+    if (count === undefined) {
+      // Without a count, a page shorter than asked is the last, and a longer one means
+      // that Coolify ignored the paging and sent them all.
+      if (deployments.length !== pageSize) return all
+    } else if (all.length >= count) {
+      return all
+    } else if (deployments.length === 0) {
+      throw new DeployError(`${what}: Coolify counts ${count} deployments of the application but listed only ${all.length}.`)
+    }
   }
-  throw new DeployError(`${what}: the application has more than ${maxPages * pageSize} deployments, too many to look through.`)
+  throw new DeployError(`${what}: the application has more than ${all.length} deployments, too many to look through.`)
 }
 
 // Waits until no deployment of the application is queued or in progress, such as one
