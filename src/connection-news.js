@@ -18,3 +18,16 @@ export function connectionNews (before, players, you) {
   }
   return news
 }
+
+// What changed in who watches the Game, as sentences for screen readers. `observers` are
+// those of one Game, `place` is this device's place among them, if it has one.
+export function watchingNews (before, observers, place) {
+  return observers.flatMap((observer, index) => {
+    if (index === place) return []
+    const was = before.find(({ name }) => name === observer.name)
+    if (!was) return [`${observer.name} is watching.`]
+    if (observer.disconnected && !was.disconnected) return [`${observer.name} is disconnected.`]
+    if (was.disconnected && !observer.disconnected) return [`${observer.name} is back.`]
+    return []
+  })
+}

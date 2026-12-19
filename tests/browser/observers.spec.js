@@ -1,0 +1,107 @@
+import { expect } from '@playwright/test'
+import { openPhone, test } from './phones.js'
+import {
+  button, counters, expectDice, expectEveryScreenGood, hiddenDice, openDice, PAIR_OF_TENS, readOut, revealedDice,
+  startGame, stopServer, turnHeading, yourDice
+} from './game-table.js'
+
+test.afterEach(stopServer)
+
+const WATCHING = 'You are watching this game. You can play in the next one.'
+const WATCHING_REMOVED = 'The host removed you from this game while you were away, so you are watching it. You can play in the next one.'
+
+// A phone that keeps everything it receives, at the front page of the server of `link`.
+async function frontPage (browser, link) {
+  const page = await openPhone(browser, 'about:blank')
+  page.received = []
+  page.on('websocket', socket => socket.on('framereceived', ({ payload }) => page.received.push(JSON.parse(payload))))
+  await page.goto(new URL('/', link).href)
+  return page
+}
+
+async function joinByCode (page, link, name) {
+  const form = page.getByRole('region', { name: 'Join a session' })
+  await form.getByLabel('Session code').fill(new URL(link).searchParams.get('code'))
+  await form.getByLabel('Your name').fill(name)
+  await button(page, 'Join session').click()
+}
+
+test('someone who joins a Game in progress watches it, never seeing hidden dice', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [PAIR_OF_TENS, [1]])
+  const cleo = await frontPage(browser, link)
+  await joinByCode(cleo, link, 'Cleo')
+
+  await expect(cleo.getByRole('heading', { name: 'Game in progress', level: 1 })).toBeFocused()
+  await expect(cleo.getByText(WATCHING, { exact: true })).toBeVisible()
+  await expect(cleo.getByText('Watching: Cleo (you)', { exact: true })).toBeVisible()
+  await expect(counters(cleo)).toHaveCount(2)
+  await expect(turnHeading(cleo)).toHaveText("Anna's turn")
+  for (const page of [anna, bo]) {
+    await expect(page.getByText('Watching: Cleo', { exact: true })).toBeVisible()
+    await expect(readOut(page)).toHaveText('Cleo is watching.')
+    await expect(page.getByText(WATCHING)).toHaveCount(0)
+  }
+  await expectEveryScreenGood(cleo, anna)
+
+  await button(anna, 'Roll the dice').click()
+  await expect(hiddenDice(anna)).toHaveCount(5)
+  await expect(readOut(cleo)).toHaveText('Anna rolled the dice and is choosing a hand to announce.')
+  await expect(hiddenDice(cleo)).toHaveCount(0)
+  await expect(cleo.getByRole('button')).toHaveCount(0)
+
+  await anna.getByLabel('Hand', { exact: true }).selectOption('One pair')
+  await button(anna, 'Announce').click()
+  await button(bo, 'Accept').click()
+  await expect(yourDice(bo)).toHaveCount(5)
+  await bo.getByRole('checkbox', { name: 'Die 1: Ten' }).check()
+  await button(bo, 'Open roll').click()
+  await expectDice(openDice(cleo), ['Nine'])
+  await expect(cleo.getByText('Bo made an open roll: Nine.', { exact: true })).toBeVisible()
+  await expect(hiddenDice(cleo)).toHaveCount(0)
+
+  // Reloading, they still watch.
+  await cleo.reload()
+  await expect(cleo.getByText('Watching: Cleo (you)', { exact: true })).toBeVisible()
+  await expectDice(openDice(cleo), ['Nine'])
+  await expectEveryScreenGood(cleo)
+
+  await bo.getByLabel('Hand', { exact: true }).selectOption('Five of a kind')
+  await button(bo, 'Announce').click()
+  await button(anna, 'Challenge').click()
+  await expect(revealedDice(cleo)).toHaveCount(5)
+
+  // No frame this device received had hidden dice.
+  const games = cleo.received.filter(({ type }) => type === 'session').map(({ session }) => session.game)
+  expect(games.length).toBeGreaterThan(3)
+  for (const game of games) {
+    expect(game).not.toHaveProperty('dice')
+    expect(game).not.toHaveProperty('faceUp')
+    expect(game).not.toHaveProperty('thrown')
+  }
+})
+
+test('a removed player who joins by code again in the same browser watches, and is told why', async ({ browser, baseURL }) => {
+  const { anna, phones: [, bo, cleo], link } = await startGame(browser, baseURL, [], { names: ['Anna', 'Bo', 'Cleo'] })
+  const context = bo.context()
+  await bo.close()
+  await expect(counters(anna).nth(1)).toContainText('Disconnected')
+  await button(anna, 'Remove Bo').click()
+  await expect(counters(anna).nth(1)).toContainText('Removed')
+
+  const again = await context.newPage()
+  await again.goto(new URL('/', link).href)
+  await joinByCode(again, link, 'Bo')
+
+  await expect(again.getByText(WATCHING_REMOVED, { exact: true })).toBeVisible()
+  await expect(again.getByText('Watching: Bo (you)', { exact: true })).toBeVisible()
+  for (const page of [anna, cleo]) await expect(page.getByText('Watching: Bo', { exact: true })).toBeVisible()
+  await expect(button(anna, 'Remove Bo')).toHaveCount(0)
+  await expectEveryScreenGood(again)
+
+  // While they are away, every phone says so.
+  await again.close()
+  for (const page of [anna, cleo]) {
+    await expect(page.getByText('Watching: Bo (disconnected)', { exact: true })).toBeVisible()
+    await expect(readOut(page)).toHaveText('Bo is disconnected.')
+  }
+})

@@ -436,7 +436,9 @@ describe('in a Game', () => {
 
     expect(session.game).toEqual(before.game)
     expect(session.game.result).toMatchObject({ loser: 1, out: true })
-    expect(await (await table.server.connect()).open(table.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [key] })
+    expect(await (await table.server.connect()).open(table.code, key)).toMatchObject({
+      type: 'session', you: null, watching: { place: 0, removed: true }
+    })
   })
 
   test.each([
@@ -479,20 +481,23 @@ describe('in a Game', () => {
     expect(await table.refused('Anna', remove('Bo'))).toBe('game-over')
   })
 
-  test('a removed player cannot return to that Game, and can join as new after "Play again"', async () => {
+  test('a removed player watches the rest of that Game, and plays in the next after "Play again"', async () => {
     const table = await openTable([FIVE_ACES], { counters: 1 })
     const key = await table.leave('Cleo')
     await table.act('Anna', remove('Cleo'))
     const cleo = await table.server.connect()
 
-    expect(await cleo.open(table.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [key] })
-    const join = { type: 'join', code: table.code, name: 'Cleo', key: 'c'.repeat(22), keys: [key], opening: 1 }
-    cleo.send(join)
-    expect(await cleo.next()).toMatchObject({ type: 'error', reason: 'game-in-progress' })
+    const watching = await cleo.open(table.code, key)
+    expect(watching).toMatchObject({ type: 'session', you: null, watching: { place: 0, removed: true } })
+    expect(names(watching.session)).toEqual(['Anna', 'Bo', 'Cleo'])
+    expect(watching.session.observers).toEqual([{ name: 'Cleo' }])
+    await Promise.all([table.phones.Anna.next('session'), table.phones.Bo.next('session')])
 
     await playAgain(table)
-    cleo.send(join)
-    const { session, you } = await cleo.next()
+    let view
+    do view = await cleo.next('session')
+    while (view.session.game)
+    const { session, you } = view
     expect(names(session)).toEqual(['Anna', 'Bo', 'Cleo'])
     expect(you).toBe(2)
     expect(session.players[2]).toEqual({ name: 'Cleo', host: false, gamesWon: 0 })

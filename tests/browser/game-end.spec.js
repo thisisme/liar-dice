@@ -124,7 +124,7 @@ test('a player who left before "Play again" is gone from the waiting list and ca
   await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
 
   await bo.goto(link)
-  const explanation = 'You no longer have a place in this session. You can join as a new player when no game is in progress.'
+  const explanation = 'You no longer have a place in this session. You can join it again as a new player.'
   await expect(bo.getByLabel('Your name')).toHaveAccessibleDescription(explanation)
   await expect(bo.getByLabel('Your name')).toBeFocused()
   await expect(bo.getByRole('alert')).toHaveText(explanation)

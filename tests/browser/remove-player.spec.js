@@ -7,7 +7,8 @@ import {
 
 test.afterEach(stopServer)
 
-const NO_LONGER = 'You no longer have a place in this session. You can join as a new player when no game is in progress.'
+const NO_LONGER = 'You no longer have a place in this session. You can join it again as a new player.'
+const WATCHING_REMOVED = 'The host removed you from this game while you were away, so you are watching it. You can play in the next one.'
 
 const waitingList = page => page.getByRole('list', { name: 'Players' }).getByRole('listitem')
 const scores = page => page.getByRole('table', { name: 'Scoreboard' }).getByRole('row')
@@ -82,17 +83,23 @@ test('removing the player whose Turn it is cancels the Round on every screen, an
   await expect(counters(anna).nth(2)).toContainText('3 counters')
   await expectEveryScreenGood(anna, cleo)
 
-  // Bo cannot come back to this Game.
+  // Bo comes back to this Game only to watch it, and is told why.
   const again = await context.newPage()
   await again.goto(link)
-  await expect(again.getByLabel('Your name')).toHaveAccessibleDescription(NO_LONGER)
-  await again.getByLabel('Your name').fill('Bo')
-  await button(again, 'Join session').click()
-  await expect(again.getByRole('alert')).toHaveText('This game has already started.')
+  await expect(again.getByText(WATCHING_REMOVED, { exact: true })).toBeVisible()
+  await expect(again.getByText('Watching: Bo (you)', { exact: true })).toBeVisible()
+  await expect(counters(again).nth(1)).toHaveText(/^Bo\s*Out\s*Removed\s*0 counters\s*$/)
+  for (const page of [anna, cleo]) {
+    await expect(page.getByText('Watching: Bo', { exact: true })).toBeVisible()
+    await expect(page.getByText(WATCHING_REMOVED)).toHaveCount(0)
+  }
+  await expect(readOut(anna)).toHaveText('Bo is watching.')
   await expectEveryScreenGood(again)
 
   await button(cleo, 'Roll the dice').click()
   await expectDice(hiddenDice(cleo), Array(5).fill('Ace'))
+  await expect(hiddenDice(again)).toHaveCount(0)
+  await expect(button(again, 'Roll the dice')).toHaveCount(0)
   await expect(anna.getByText(cancelled, { exact: true })).toHaveCount(0)
 })
 
@@ -469,7 +476,7 @@ test('a player with a long name can be removed on a screen 320 CSS pixels wide',
   await expectEveryScreenGood(anna, cleo)
 })
 
-test('a removed player whose page was still open is told, and can join as new after the Game', async ({ browser, baseURL }) => {
+test('a removed player whose page was still open watches the rest of the Game, and plays in the next', async ({ browser, baseURL }) => {
   const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS])
   const connection = await controlConnection(bo)
   await bo.reload()
@@ -480,13 +487,12 @@ test('a removed player whose page was still open is told, and can join as new af
 
   connection.restore()
 
-  await expect(bo.getByLabel('Your name')).toHaveAccessibleDescription(NO_LONGER)
-  await expect(bo.getByLabel('Your name')).toBeFocused()
-  await bo.getByLabel('Your name').fill('Bo')
-  await button(bo, 'Join session').click()
-  await expect(bo.getByRole('alert')).toHaveText('This game has already started.')
+  await expect(bo.getByText(WATCHING_REMOVED, { exact: true })).toBeVisible()
+  await expect(turnHeading(bo)).toHaveText('Anna wins the game')
+  await expect(button(bo, 'Play again')).toHaveCount(0)
+  await expect(anna.getByText('Watching: Bo', { exact: true })).toBeVisible()
+  await expectEveryScreenGood(bo)
   await button(anna, 'Play again').click()
-  await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
-  await button(bo, 'Join session').click()
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
   await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
 })

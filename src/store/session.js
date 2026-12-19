@@ -17,7 +17,7 @@ const OFFLINE_MESSAGE = 'You are not connected to the game. Try again in a momen
 // For a player who had a seat in the Session.
 const NO_LONGER_SEATED = {
   field: 'name',
-  message: 'You no longer have a place in this session. You can join as a new player when no game is in progress.'
+  message: 'You no longer have a place in this session. You can join it again as a new player.'
 }
 
 // A Session link carries its code: /?code=ABCDE. Anything else in the link is
@@ -79,8 +79,11 @@ export default {
     session: null,
     // Its players as the server sent them the time before, or null.
     playersBefore: null,
-    // This device's place in play order.
+    // This device's place in play order, or null for an Observer.
     you: null,
+    // For an Observer: { place } among the Observers, and `removed` if the Host removed them
+    // from this Game before. Otherwise null.
+    watching: null,
     // What gets this device its seat back, the latest first. Read once: a key that another
     // tab saves later is for a seat of that tab.
     keys: savedKeys(codeFromLink()),
@@ -129,12 +132,13 @@ export default {
       state.removing = state.removing.filter(removal => removal.id !== id)
       if (message) state.removeError = { name, message }
     },
-    session (state, { session, you, key, answered }) {
+    session (state, { session, you, watching = null, key, answered }) {
       state.opening = false
       state.playersBefore = state.session?.players ?? null
       state.session = session
       state.addressCode = session.code
       state.you = you
+      state.watching = watching
       state.keys = [key]
       // The reason holds only while that player is there.
       const kept = session.players.find(({ name }) => name === state.removeError?.name)
@@ -158,6 +162,7 @@ export default {
       state.linkCode = code
       state.session = null
       state.you = null
+      state.watching = null
       state.keys = []
       if (error) state.error = { form: 'join-link', ...error }
     },
@@ -195,6 +200,7 @@ export default {
       state.offline = 'replaced'
       state.session = null
       state.you = null
+      state.watching = null
     }
   },
   actions: {
