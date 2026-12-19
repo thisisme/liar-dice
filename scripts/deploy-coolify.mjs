@@ -20,6 +20,11 @@ const inActions = process.env.GITHUB_ACTIONS === 'true'
 const activeStatuses = new Set(['queued', 'in_progress'])
 // Statuses after which a deployment does not continue on its own.
 const failedStatuses = new Set(['failed', 'cancelled', 'cancelled-by-user'])
+const endedStatuses = new Set(['finished', ...failedStatuses])
+// Deployments asked for per page when listing the application's deployments, and the
+// most pages read before giving up.
+const pageSize = 50
+const maxPages = 100
 // Status requests that may fail in a row, for example while the network blinks.
 const allowedPollFailures = 3
 
@@ -117,20 +122,43 @@ async function poll (settings, check, timeoutMessage) {
   }
 }
 
+// Every deployment of the application that Coolify lists, page by page, with no request
+// outlasting `timeout` milliseconds from now.
+async function listDeployments (settings, what, timeout) {
+  const until = Date.now() + timeout
+  const all = []
+  for (let page = 0; page < maxPages; page++) {
+    const answer = await coolify(settings, what, 'GET', `deployments/applications/${encodeURIComponent(settings.appUuid)}?skip=${page * pageSize}&take=${pageSize}`, { timeout: Math.max(until - Date.now(), 1) })
+    const deployments = Array.isArray(answer) ? answer : answer?.deployments
+    if (!Array.isArray(deployments)) throw new DeployError(`${what}: Coolify did not answer with a list of deployments.`)
+    all.push(...deployments)
+    // A short page is the last; a long one means that Coolify ignored the paging and sent them all.
+    if (deployments.length !== pageSize || (Number.isInteger(answer?.count) && all.length >= answer.count)) return all
+  }
+  throw new DeployError(`${what}: the application has more than ${maxPages * pageSize} deployments, too many to look through.`)
+}
+
 // Waits until no deployment of the application is queued or in progress, such as one
 // that a timed-out or cancelled run left behind, so that this one does not change the
-// application under it.
+// application under it. A deployment whose status is missing or unknown might not have
+// ended, so it stops the deployment without changing anything.
 async function waitForEarlierDeployments (settings) {
   const what = 'Checking for earlier deployments'
   let lastStatus
   await poll(settings, async timeout => {
-    const answer = await coolify(settings, what, 'GET', `deployments/applications/${encodeURIComponent(settings.appUuid)}?skip=0&take=10`, { timeout })
-    const deployments = Array.isArray(answer) ? answer : answer?.deployments
-    if (!Array.isArray(deployments)) throw new DeployError(`${what}: Coolify did not answer with a list of deployments.`)
-    const active = deployments.find(deployment => activeStatuses.has(String(deployment?.status)))
+    let active
+    for (const deployment of await listDeployments(settings, what, timeout)) {
+      const status = deployment?.status
+      if (activeStatuses.has(status)) {
+        active ??= status
+      } else if (!endedStatuses.has(status)) {
+        const described = status === undefined || status === null ? 'no status' : `the unknown status ${JSON.stringify(String(status).slice(0, 40))}`
+        throw new DeployError(`${what}: Coolify lists a deployment with ${described}, so whether it has ended is unknown. Check the application's deployments in Coolify.`)
+      }
+    }
     if (!active) return true
-    if (active.status !== lastStatus) console.log(`An earlier deployment of the application is still ${active.status}: waiting for it to end.`)
-    lastStatus = active.status
+    if (active !== lastStatus) console.log(`An earlier deployment of the application is still ${active}: waiting for it to end.`)
+    lastStatus = active
   }, `An earlier deployment of the application did not end within ${settings.timeout / 1000} seconds. It may be stuck in Coolify: check there before deploying again.`)
 }
 

@@ -22,8 +22,9 @@ afterEach(async () => {
 // A fake Coolify API. `statuses` are the deployment's statuses, one per status request,
 // the last one repeated; `commit` is the commit Coolify reports for the deployment.
 // `earlier` are the statuses of an earlier deployment of the application in the same way,
-// one per request for the application's deployments.
-async function fakeCoolify ({ statuses = ['queued', 'in_progress', 'finished'], commit = releaseSha, earlier = ['finished'], answer } = {}) {
+// one per listing of the application's deployments (null: one without a status), and
+// `newer` is how many finished deployments the listing shows before it.
+async function fakeCoolify ({ statuses = ['queued', 'in_progress', 'finished'], commit = releaseSha, earlier = ['finished'], newer = 0, answer } = {}) {
   const requests = []
   const application = { git_commit_sha: 'HEAD' }
   let statusRequests = 0
@@ -41,8 +42,13 @@ async function fakeCoolify ({ statuses = ['queued', 'in_progress', 'finished'], 
     if (request.headers.authorization !== `Bearer ${token}`) return send(401, { message: 'Unauthenticated.' })
     const url = new URL(request.url, 'http://coolify')
     if (request.method === 'GET' && url.pathname === `/api/v1/deployments/applications/${appUuid}`) {
-      const status = earlier[Math.min(listRequests++, earlier.length - 1)]
-      return send(200, { count: 1, deployments: [{ deployment_uuid: 'earlier-deployment', status, commit: 'fedcba9876543210fedcba9876543210fedcba98' }] })
+      const skip = Number(url.searchParams.get('skip'))
+      const take = Number(url.searchParams.get('take'))
+      if (skip === 0) listRequests++
+      const status = earlier[Math.min(listRequests - 1, earlier.length - 1)]
+      const older = { deployment_uuid: 'earlier-deployment', commit: 'fedcba9876543210fedcba9876543210fedcba98', ...(status !== null && { status }) }
+      const all = [...Array.from({ length: newer }, (_, i) => ({ deployment_uuid: `newer-${i}`, status: 'finished', commit: releaseSha })), older]
+      return send(200, { count: all.length, deployments: all.slice(skip, skip + take) })
     }
     if (request.method === 'PATCH' && url.pathname === `/api/v1/applications/${appUuid}`) {
       Object.assign(application, JSON.parse(body))
@@ -92,7 +98,7 @@ test('sets the release commit on the application, deploys it and waits until Coo
   expect(code, output).toBe(0)
   expect(coolify.application.git_commit_sha).toBe(releaseSha)
   const [earlier, setCommit, request, ...polls] = coolify.requests
-  expect(earlier).toMatchObject({ method: 'GET', url: `/api/v1/deployments/applications/${appUuid}?skip=0&take=10` })
+  expect(earlier).toMatchObject({ method: 'GET', url: `/api/v1/deployments/applications/${appUuid}?skip=0&take=50` })
   expect(setCommit).toMatchObject({ method: 'PATCH', body: { git_commit_sha: releaseSha } })
   expect(request).toMatchObject({ method: 'GET', url: `/api/v1/deploy?uuid=${appUuid}&force=false` })
   expect(polls.length).toBe(3)
@@ -145,7 +151,7 @@ test('keeps waiting through a status request that fails once', async () => {
   let failed = false
   const coolify = await fakeCoolify({
     answer: request => {
-      if (!failed && request.url.startsWith('/api/v1/deployments/')) {
+      if (!failed && request.url === `/api/v1/deployments/${deploymentUuid}`) {
         failed = true
         return [502, { message: 'Bad gateway' }]
       }
@@ -155,7 +161,8 @@ test('keeps waiting through a status request that fails once', async () => {
   const { code, output } = await deploy({ COOLIFY_URL: coolify.url })
 
   expect(code, output).toBe(0)
-  expect(output).toContain('answered 502')
+  expect(output).toContain('Checking the deployment: the Coolify API answered 502. Trying again.')
+  expect(output).toContain(`Coolify finished deploying commit ${releaseSha}.`)
 })
 
 test('fails, naming the answer but not the address, when the token is refused', async () => {
@@ -232,5 +239,30 @@ test('fails without changing the application when its deployments cannot be list
 
   expect(code).toBe(1)
   expect(output).toContain('Checking for earlier deployments: the Coolify API answered 500.')
+  expect(coolify.requests).toHaveLength(3)
+  expect(coolify.requests.every(r => r.method === 'GET' && r.url.startsWith('/api/v1/deployments/applications/'))).toBe(true)
+})
+
+test('looks through every page of deployments for an earlier one still running', async () => {
+  const coolify = await fakeCoolify({ newer: 120, earlier: ['in_progress', 'finished'] })
+
+  const { code, output } = await deploy({ COOLIFY_URL: coolify.url })
+
+  expect(code, output).toBe(0)
+  const lists = coolify.requests.slice(0, coolify.requests.findIndex(r => r.method === 'PATCH')).map(r => r.url)
+  expect(lists).toEqual([0, 50, 100, 0, 50, 100].map(skip => `/api/v1/deployments/applications/${appUuid}?skip=${skip}&take=50`))
+  expect(output).toContain('An earlier deployment of the application is still in_progress: waiting for it to end.')
+})
+
+test.each([
+  [null, 'no status'],
+  ['paused', 'the unknown status "paused"']
+])('fails without changing the application when an earlier deployment has status %j', async (status, described) => {
+  const coolify = await fakeCoolify({ newer: 3, earlier: [status] })
+
+  const { code, output } = await deploy({ COOLIFY_URL: coolify.url })
+
+  expect(code).toBe(1)
+  expect(output).toContain(`Checking for earlier deployments: Coolify lists a deployment with ${described}`)
   expect(coolify.requests.every(r => r.method === 'GET' && r.url.startsWith('/api/v1/deployments/applications/'))).toBe(true)
 })
