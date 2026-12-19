@@ -186,7 +186,7 @@ test('"Play again" leaves out players who are no longer connected, and their pla
 
   // Bo's old seat is gone, and with it the Games won.
   const boDevice = await game.server.connect()
-  expect(await boDevice.open(game.code, bo.key)).toEqual({ type: 'invited', removed: true })
+  expect(await boDevice.open(game.code, bo.key)).toEqual({ type: 'invited', removed: true, takenAway: [bo.key] })
   const boAgain = await boDevice.join(game.code, 'Bo')
   expect(playersOf(boAgain).slice(-2)).toEqual([['Hedda', false, 1], ['Bo', false, 0]])
 

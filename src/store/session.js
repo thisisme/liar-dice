@@ -50,8 +50,6 @@ let opening = nextOpening()
 // The key this page proposes for a seat. The same each time, so that sending a Join again
 // cannot give this player a second seat. A new one once that seat was taken away.
 let proposedKey = newKey()
-// The keys with which this page last opened the Session.
-let openedWith = []
 
 function sendForm ({ commit }, form, message, joining = null) {
   commit('sent', { form, joining })
@@ -211,8 +209,8 @@ export default {
           // got the seat with one of them, which the Host may have taken away since. That
           // Join is sent again only if none of them had a seat that was taken away.
           const { lostJoin } = state
-          openedWith = lostJoin ? [...new Set([...lostJoin.keys, ...savedKeys(lostJoin.code)])] : state.keys
-          return { type: 'open', code: code(), keys: openedWith, opening }
+          const keys = lostJoin ? [...new Set([...lostJoin.keys, ...savedKeys(lostJoin.code)])] : state.keys
+          return { type: 'open', code: code(), keys, opening }
         },
         onMessage (message) {
           // Only now, as the first message answers the greeting: until then, what the
@@ -239,10 +237,10 @@ export default {
             proposedKey = newKey()
             // The answer can also be to that Join, sent again by this page before it knew.
             const joining = lostJoin ?? (state.pending ? state.joining : null)
-            // None of the keys it offered has a seat now. Forgotten, so that joining again
-            // on purpose is not taken for that Join if its answer is lost too.
-            const offered = state.pending && message.answers === sentId ? state.joining?.keys : openedWith
-            if (offered) dropKeys(joining?.code ?? code(), offered)
+            // The keys whose seats were taken away are forgotten, so that joining again on
+            // purpose is not taken for that Join if its answer is lost too. The others stay:
+            // another tab may have got a seat with one of them while this answer was on its way.
+            dropKeys(joining?.code ?? code(), message.takenAway ?? [])
             commit('seatless', { code: joining?.code ?? code(), error: NO_LONGER_SEATED })
           } else if (lostJoin && message.type === 'invited') {
             // The Join gave no seat yet, but may still arrive on the earlier connection. The

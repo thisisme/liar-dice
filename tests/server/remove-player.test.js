@@ -104,7 +104,7 @@ describe('in the waiting list', () => {
 
     for (const session of Object.values(received)) expect(names(session)).toEqual(['Anna', 'Cleo'])
     const bo = await table.server.connect()
-    expect(await bo.open(table.code, key)).toEqual({ type: 'invited', removed: true })
+    expect(await bo.open(table.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [key] })
     expect(names(await bo.join(table.code, 'Bo'))).toEqual(['Anna', 'Cleo', 'Bo'])
     expect((await cleo.next('session')).you).toBe(1)
   })
@@ -116,7 +116,7 @@ describe('the key of a seat that was taken away', () => {
     const device = await table.server.connect()
     const join = { type: 'join', code: table.code, name: 'Cleo', opening: 1000000 }
     device.send({ ...join, key, keys: [key] })
-    expect(await device.next()).toEqual({ type: 'invited', removed: true })
+    expect(await device.next()).toEqual({ type: 'invited', removed: true, takenAway: [key] })
     // The page forgets that key once it is told. A new Join that got lost is then sent again.
     device.send({ type: 'open', code: table.code, keys: ['c'.repeat(22)], opening: 1000000 })
     expect(await device.next()).toEqual({ type: 'invited' })
@@ -127,11 +127,12 @@ describe('the key of a seat that was taken away', () => {
   }
 
   // A page whose Join got no answer opens the Session with the keys that Join had, and those
-  // the browser saved since. It sends the Join again only if it is not told of a removal.
-  async function expectToldWith (table, keys) {
+  // the browser saved since. It sends the Join again only if it is not told of a removal,
+  // and forgets only the keys whose seats were taken away.
+  async function expectToldWith (table, keys, takenAway) {
     const page = await table.server.connect()
     page.send({ type: 'open', code: table.code, keys, opening: 1 })
-    expect(await page.next()).toEqual({ type: 'invited', removed: true })
+    expect(await page.next()).toEqual({ type: 'invited', removed: true, takenAway })
   }
 
   test('gives no seat after a removal during a Game, and a new key does', async () => {
@@ -167,7 +168,7 @@ describe('the key of a seat that was taken away', () => {
     await table.leave('Bo')
     await table.act('Anna', remove('Bo'))
 
-    await expectToldWith(table, [proposed, key])
+    await expectToldWith(table, [proposed, key], [key])
   })
 
   test('tells a page whose Join never arrived, when another tab got the seat back after it and was removed', async () => {
@@ -184,7 +185,7 @@ describe('the key of a seat that was taken away', () => {
     await table.leave('Bo')
     await table.act('Anna', remove('Bo'))
 
-    await expectToldWith(table, [first, key])
+    await expectToldWith(table, [first, key], [key])
   })
 
   test('tells a page whose Join never arrived, when another tab got a new seat after it and was removed', async () => {
@@ -203,7 +204,7 @@ describe('the key of a seat that was taken away', () => {
     await table.act('Anna', remove('Bo'))
 
     // The browser saved the key of the second tab's seat, so the first tab opens with it.
-    await expectToldWith(table, [first, second])
+    await expectToldWith(table, [first, second], [second])
   })
 
   test('tells a page whose Join gave the seat back, however many Joins of other pages did so after it', async () => {
@@ -221,8 +222,29 @@ describe('the key of a seat that was taken away', () => {
     }
     await table.act('Anna', remove('Bo'))
 
-    await expectToldWith(table, [proposed[0], key])
-    await expectToldWith(table, [...proposed, key])
+    await expectToldWith(table, [proposed[0], key], [key])
+    await expectToldWith(table, [...proposed, key], [key])
+  })
+
+  test('a Join with the key of a seat that was taken away is told of every key it has whose seat was', async () => {
+    const table = await openTable([FIVE_ACES], { counters: 1, names: ['Anna', 'Bo'] })
+    await playAgain(table)
+    const before = await table.leave('Bo')
+    await table.act('Anna', remove('Bo'))
+    const again = 'r'.repeat(22)
+    const bo = await table.server.connect()
+    bo.send({ type: 'join', code: table.code, name: 'Bo', key: again, keys: [again, before], opening: 2000000 })
+    expect(await bo.next()).toMatchObject({ type: 'session', you: 1, key: again })
+    await table.phones.Anna.next('session')
+    table.phones.Bo = bo
+    await table.leave('Bo')
+    await table.act('Anna', remove('Bo'))
+
+    // That browser's page had not heard of the second removal, and joins again.
+    const page = await table.server.connect()
+    const other = 's'.repeat(22)
+    page.send({ type: 'join', code: table.code, name: 'Bo', key: again, keys: [again, before, other], opening: 3000000 })
+    expect(await page.next()).toEqual({ type: 'invited', removed: true, takenAway: [again, before] })
   })
 
   test('a Join that does not get the seat does not tie its key to it', async () => {
@@ -413,7 +435,7 @@ describe('in a Game', () => {
 
     expect(session.game).toEqual(before.game)
     expect(session.game.result).toMatchObject({ loser: 1, out: true })
-    expect(await (await table.server.connect()).open(table.code, key)).toEqual({ type: 'invited', removed: true })
+    expect(await (await table.server.connect()).open(table.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [key] })
   })
 
   test.each([
@@ -462,7 +484,7 @@ describe('in a Game', () => {
     await table.act('Anna', remove('Cleo'))
     const cleo = await table.server.connect()
 
-    expect(await cleo.open(table.code, key)).toEqual({ type: 'invited', removed: true })
+    expect(await cleo.open(table.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [key] })
     const join = { type: 'join', code: table.code, name: 'Cleo', key: 'c'.repeat(22), keys: [key], opening: 1 }
     cleo.send(join)
     expect(await cleo.next()).toMatchObject({ type: 'error', reason: 'game-in-progress' })

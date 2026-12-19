@@ -368,6 +368,47 @@ for (const seated of [true, false]) {
   })
 }
 
+test('a late answer that a removed player has no seat leaves the seat another tab of theirs got meanwhile', async ({ browser, baseURL }) => {
+  const { phones: [anna], link } = await openSession(browser, baseURL, [], { names: ['Anna'] })
+  const first = await openPhone(browser, 'about:blank')
+  await join(first, link, 'Bo')
+  await first.goto('about:blank')
+  await button(anna, 'Remove Bo').click()
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
+  // The browser still has the key of the seat that was taken away. Bo joins again by code,
+  // with a name that is taken, and the answer is slow.
+  const connection = await controlConnection(first)
+  const form = await openForm(first, link, 'by code')
+  await form.getByLabel('Your name').fill('Anna')
+  const refused = connection.hold()
+  await button(form, 'Join session').click()
+  await refused
+  // Meanwhile a second tab opens the link, and the answer to it is slow too.
+  const second = await first.context().newPage()
+  const late = { answers: [] }
+  await second.routeWebSocket('**/ws', route => {
+    const server = route.connectToServer()
+    late.route = route
+    server.onMessage(message => late.answers ? late.answers.push(message) : route.send(message))
+  })
+  await second.goto(link)
+  await expect.poll(() => late.answers.length).toBeGreaterThan(0)
+  connection.release()
+  await expect(form.getByLabel('Your name')).toHaveAccessibleDescription(/already called Anna/)
+  await form.getByLabel('Your name').fill('Bo')
+  await button(form, 'Join session').click()
+  await expect(waitingList(first)).toHaveText(['Anna Host', 'Bo (you)'])
+
+  const answers = late.answers
+  late.answers = null
+  answers.forEach(message => late.route.send(message))
+  await expect(second.getByLabel('Your name')).toHaveAccessibleDescription(NO_LONGER)
+
+  await first.reload()
+  await expect(waitingList(first)).toHaveText(['Anna Host', 'Bo (you)'])
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])
+})
+
 test('focus stays in the list when the player returns just as the Host is about to remove them', async ({ browser, baseURL }) => {
   const { phones: [anna, bo], link } = await openSession(browser, baseURL, [])
   const context = await leave(bo, 'Bo', anna)

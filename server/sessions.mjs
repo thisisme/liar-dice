@@ -121,12 +121,15 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     player.key = null
   }
 
-  // Tells a device that it has no seat, and whether one of its keys had one. A page sends a
-  // Join that got no answer again only if it is not told so, after it opened the Session
-  // with every key that Join had and the browser has since. Whatever seat the Join gave was
-  // one of those keys, so a removed player does not get another seat by it.
+  // Tells a device that it has no seat, and which of its keys had one. A page sends a Join
+  // that got no answer again only if it is not told so, after it opened the Session with
+  // every key that Join had and the browser has since. Whatever seat the Join gave was one
+  // of those keys, so a removed player does not get another seat by it. The page forgets
+  // only those keys: no seat is ever given with them again, while another tab may have got
+  // a seat with one of the others since.
   function invite (device, session, keys) {
-    device.send({ type: 'invited', ...(keys.some(key => session.oldKeys.has(key)) && { removed: true }) })
+    const takenAway = [...new Set(keys)].filter(key => session.oldKeys.has(key))
+    device.send({ type: 'invited', ...(takenAway.length && { removed: true, takenAway }) })
   }
 
   // A player gets the Session as they may see it, and is told which player they are.
@@ -179,7 +182,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (you !== -1) return takeSeat(device, session, you, message.opening, request)
     // Joining again on purpose gives a new seat, also from a browser that kept the key of
     // one that was taken away.
-    if (session.oldKeys.has(message.key)) return invite(device, session, [message.key])
+    if (session.oldKeys.has(message.key)) return invite(device, session, [message.key, ...message.keys ?? []])
     if (session.game) return refuse(device, 'game-in-progress', 'This game has already started.')
     if (session.players.length >= MAX_PLAYERS) {
       return refuse(device, 'session-full', 'This session already has eight players.')
