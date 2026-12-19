@@ -61,7 +61,7 @@ test('removing the player whose Turn it is cancels the Round on every screen, an
   await expectDice(openDice(cleo), ['Ace'])
   const context = await leave(bo, 'Bo', anna, cleo)
   await expect(button(cleo, 'Remove Bo')).toHaveCount(0)
-  await expect(counters(cleo).nth(1)).toContainText('Current turn Disconnected')
+  await expect(counters(cleo).nth(1)).toHaveText(/Current turn\s*Disconnected/)
   await expect(button(anna, 'Remove Cleo')).toHaveCount(0)
   await expectEveryScreenGood(anna)
 
