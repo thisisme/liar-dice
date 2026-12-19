@@ -76,6 +76,31 @@ test('a refused join explains why, next to the field', async ({ browser }) => {
   await expectAccessible(stranger)
 })
 
+test('the name You is refused in any case, next to the name field', async ({ browser }) => {
+  const reserved = 'The name You is reserved, as the game calls each player You on their own screen. Choose another name.'
+  const anna = await openPhone(browser)
+  const startForm = anna.getByRole('region', { name: 'Start a new session' })
+  await startForm.getByLabel('Your name').fill('YOU')
+  await startForm.getByRole('button', { name: 'Create session' }).click()
+
+  await expect(startForm.getByLabel('Your name')).toHaveAccessibleDescription(reserved)
+  await expect(startForm.getByLabel('Your name')).toHaveAttribute('aria-invalid', 'true')
+  await expectAccessible(anna)
+
+  await startForm.getByLabel('Your name').fill('Anna')
+  await startForm.getByRole('button', { name: 'Create session' }).click()
+  const link = await anna.getByLabel('Link to share').inputValue()
+
+  const other = await openPhone(browser, link)
+  await other.getByLabel('Your name').fill(' you ')
+  await other.getByRole('button', { name: 'Join session' }).click()
+
+  await expect(other.getByLabel('Your name')).toHaveAccessibleDescription(reserved)
+  await expect(other.getByLabel('Your name')).toHaveAttribute('aria-invalid', 'true')
+  await expectAccessible(other)
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host'])
+})
+
 test('the link of an ended Session says so at once and lets the player type another code', async ({ browser }) => {
   const anna = await openPhone(browser)
   const startForm = anna.getByRole('region', { name: 'Start a new session' })

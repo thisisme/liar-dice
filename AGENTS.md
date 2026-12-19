@@ -34,7 +34,7 @@ A change is verified when all of these pass:
    - The first creates a Session with a name and sees "Waiting for players", a five-letter code, a link and why they need another player before they can start.
    - The second opens the link, and the third types the code on the front page; each joins with a name.
    - Every window shows the same players in joining order, with the creator marked as Host.
-   - A name already in the Session, in any case, is refused next to the name field.
+   - A name already in the Session, in any case, is refused next to the name field, and so is "You".
    - The other players see that the Host starts the Game.
    - The Host sees 3 as the default, picks 1 starting Counter using the keyboard and starts the Game.
    - Every window moves focus to the Game heading and shows the same roll-off, play order, Counters and first Turn. Opening the link in another browser profile or private window and trying to join is refused.

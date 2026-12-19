@@ -1328,32 +1328,6 @@ test('a player who reloads after Rerolls hears all of them, and only they hear t
   await expect(readOut(anna)).toHaveText(/^Bo made a hidden roll of 2 dice\. Bo made an open roll: King\. Bo announced /)
 })
 
-test('a player who was away hears of the Reroll of a player called "You", also when it is like their own', async ({ browser, baseURL }) => {
-  const { phones: [anna, bo, you] } = await startGame(browser, baseURL, [FIVE_ACES, [1], [1]], { names: ['Anna', 'Bo', 'You'] })
-  const connection = await controlConnection(bo)
-  await bo.reload()
-  await button(anna, 'Roll the dice').click()
-  await button(anna, 'Announce').click()
-  await button(bo, 'Accept').click()
-  await yourDice(bo).nth(0).check()
-  await button(bo, 'Hidden roll').click()
-  await expect(yourDice(bo).nth(0)).toBeDisabled()
-  await button(bo, 'Announce').click()
-  await expect(readOut(bo)).toHaveText(/^You announced [^.]*\. You's turn\.$/)
-  await connection.cut()
-  await expect(bo.getByText(LOST)).toBeVisible()
-
-  await button(you, 'Accept').click()
-  await yourDice(you).nth(0).check()
-  await button(you, 'Hidden roll').click()
-  await expect(yourDice(you).nth(0)).toBeDisabled()
-  await button(you, 'Announce').click()
-  await expect(turnHeading(anna)).toHaveText('Your turn')
-  connection.restore()
-
-  await expect(readOut(bo)).toHaveText(/^You made a hidden roll of 1 die\. You announced [^.]*\. Anna's turn\.$/)
-})
-
 test('a player who is out and was away for a whole lap hears of a Reroll like the one before it', async ({ browser, baseURL }) => {
   const { phones: [anna, bo, cleo] } = await startGame(browser, baseURL, [FIVE_ACES, PAIR_OF_TENS, [1], [1]], {
     counters: 1, names: ['Anna', 'Bo', 'Cleo']
