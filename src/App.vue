@@ -218,6 +218,12 @@ a {
   width: 100%;
 }
 
+/* With large text, a select as wide as its longest option would push the screen sideways.
+   The open list still shows each option in full. */
+.field select {
+  max-width: 100%;
+}
+
 .field [aria-invalid='true'] {
   border-color: var(--error-on-paper);
   border-width: 3px;
