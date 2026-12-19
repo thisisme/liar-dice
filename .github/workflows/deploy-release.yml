@@ -10,10 +10,11 @@ on:
 permissions:
   contents: read
 
-# One production deployment at a time, in the order the releases were published: a
-# running deployment is never cancelled, and a newer release replaces one still waiting.
-# Prereleases, which deploy nothing, get a group of their own so that they never
-# replace a waiting release.
+# One production deployment at a time: a running deployment is never cancelled, and a
+# newer release replaces one still waiting. Prereleases, which deploy nothing, get a
+# group of their own so that they never replace a waiting release. The deploy script
+# also waits for any deployment still running in Coolify, such as one left behind by a
+# run that timed out or was cancelled.
 concurrency:
   group: ${{ github.event.release.prerelease && format('prerelease-{0}', github.run_id) || 'production-deployment' }}
   cancel-in-progress: false
@@ -85,10 +86,15 @@ jobs:
     name: Deploy the release commit to production
     needs: validate
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Up to 30 minutes for an earlier deployment in Coolify, 30 for this one, 5 for /health.
+    timeout-minutes: 75
     environment:
       name: production
       url: ${{ vars.APP_URL }}
+    env:
+      # The tags are a secret so that the public log does not show them; the step below
+      # cannot test a secret in its condition, but it can test this.
+      USE_TAILSCALE: ${{ secrets.TS_TAGS != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,12 +107,12 @@ jobs:
 
       # Only when the Coolify API is reachable over a Tailscale network alone.
       - name: Connect to Tailscale
-        if: ${{ vars.TS_TAGS != '' }}
+        if: ${{ env.USE_TAILSCALE == 'true' }}
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: ${{ vars.TS_TAGS }}
+          tags: ${{ secrets.TS_TAGS }}
 
       # Coolify's address and the application's UUID are secrets, not variables, so that
       # the public log masks them, also in the step's list of environment variables.

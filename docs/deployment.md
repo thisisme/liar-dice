@@ -50,11 +50,11 @@ In the repository's **Settings**, **Environments**, create an environment named 
 | `COOLIFY_APP_UUID` | Secret | The application's UUID |
 | `COOLIFY_TOKEN` | Secret | The API token |
 | `APP_URL` | Variable | The address players use, for example `https://liar.example.com`; the workflow checks its `/health` |
-| `TS_TAGS` | Variable, optional | Only if the workflow reaches the Coolify API over Tailscale: the tag or tags its runner joins with, for example `tag:github-deploy` |
+| `TS_TAGS` | Secret, optional | Only if the workflow reaches the Coolify API over Tailscale: the tag or tags its runner joins with, for example `tag:github-deploy` |
 | `TS_OAUTH_CLIENT_ID` | Secret, with `TS_TAGS` | Tailscale OAuth client ID |
 | `TS_OAUTH_SECRET` | Secret, with `TS_TAGS` | Tailscale OAuth client secret |
 
-The repository is public, and so are its workflow logs. Coolify's address and the application's UUID are therefore secrets rather than variables: GitHub prints the values of variables in the logs and hides those of secrets. The deploy script also keeps them out of its messages.
+The repository is public, and so are its workflow logs. Coolify's address, the application's UUID and the Tailscale tags are therefore secrets rather than variables: GitHub prints the values of variables in the logs and hides those of secrets. The deploy script also keeps the address and the UUIDs out of its messages.
 
 ### Tailscale (only with `TS_TAGS`)
 
@@ -68,10 +68,10 @@ The repository is public, and so are its workflow logs. Coolify's address and th
 2. On GitHub, draft a new release of the commit you want, usually the tip of `main`, with a new tag such as `v1.2.0`. Leave **Set as a pre-release** unticked and publish it.
 3. Follow the run in **Actions**, under **Deploy release**:
    1. **Test and build the release commit** checks out the commit the tag points to, and stops if the tag has been moved since the release was published. It runs `npm ci`, `npx eslint .`, `npm run build` and `npm test` (with the browser tests), then builds the container from `Dockerfile` and checks that it answers `/health` and that Docker reports it as healthy.
-   2. **Deploy the release commit to production** starts only if all of that passed. It connects to Tailscale if `TS_TAGS` is set, sets the Coolify application to the release's commit, requests a deployment, and asks Coolify every 10 seconds how it is going. It fails if the deployment ends in any other way than finished, if Coolify finished another commit, or if it has not ended after 30 minutes. Then it waits up to 5 minutes for `APP_URL/health` to answer `ok`.
+   2. **Deploy the release commit to production** starts only if all of that passed. It connects to Tailscale if `TS_TAGS` is set. If an earlier deployment of the application is still queued or running in Coolify, it waits up to 30 minutes for it to end, and changes nothing until then. It then sets the Coolify application to the release's commit, requests a deployment, and asks Coolify every 10 seconds how it is going. It fails if the deployment ends in any other way than finished, if Coolify finished another commit, or if it has not ended after 30 minutes. Then it waits up to 5 minutes for `APP_URL/health` to answer `ok`.
 4. A failure shows as a red run in **Actions**, with the reason as an error on the run's page. By default, GitHub also notifies whoever published the release.
 
-Only one deployment runs at a time, and a running one is never cancelled. GitHub keeps one more run waiting: if more releases are published while one deploys, the newest replaces the one waiting, which shows as cancelled. The release that deploys last is the one that stays.
+Only one deployment runs at a time, and a running one is never cancelled. GitHub keeps one more run waiting: if more releases are published while one deploys, a newer one replaces the one waiting, which shows as cancelled. GitHub does not promise to keep them in order, so publish one release at a time and wait for it. The release that deploys last is the one that stays. If a run timed out or was cancelled while Coolify was still deploying, the next run waits for that deployment to end before it changes the application.
 
 ## Check that it works
 
@@ -93,9 +93,10 @@ Only one deployment runs at a time, and a running one is never cancelled. GitHub
 | `ended as failed` | The deployment's log in Coolify, usually a build that fails there but not on GitHub, or Coolify unable to fetch the commit. |
 | `Coolify finished a deployment of commit …, not of the release commit` | Something else deployed meanwhile, such as Auto Deploy or a deployment started by hand. Turn those off and re-run the failed job. |
 | `did not end within 1800 seconds` | The deployment may still be running in Coolify. Wait until it ends there before you re-run the job or publish again. |
+| `An earlier deployment of the application did not end` | A deployment in Coolify has been queued or running for over 30 minutes. Nothing was changed. Let it end, or cancel it in Coolify, then re-run the failed job. |
 | `did not answer ok` after a finished deployment | The domain, the proxy and the container's log in Coolify. |
 
-To try again after fixing a setting, open the failed run and choose **Re-run failed jobs**. A run that times out or is cancelled on GitHub does not stop a deployment already running in Coolify.
+To try again after fixing a setting, open the failed run and choose **Re-run failed jobs**. A run that times out or is cancelled on GitHub does not stop a deployment already running in Coolify; the next run waits for it.
 
 ## Roll back
 

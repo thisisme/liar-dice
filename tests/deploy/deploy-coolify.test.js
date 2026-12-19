@@ -21,10 +21,13 @@ afterEach(async () => {
 
 // A fake Coolify API. `statuses` are the deployment's statuses, one per status request,
 // the last one repeated; `commit` is the commit Coolify reports for the deployment.
-async function fakeCoolify ({ statuses = ['queued', 'in_progress', 'finished'], commit = releaseSha, answer } = {}) {
+// `earlier` are the statuses of an earlier deployment of the application in the same way,
+// one per request for the application's deployments.
+async function fakeCoolify ({ statuses = ['queued', 'in_progress', 'finished'], commit = releaseSha, earlier = ['finished'], answer } = {}) {
   const requests = []
   const application = { git_commit_sha: 'HEAD' }
   let statusRequests = 0
+  let listRequests = 0
   const server = createServer(async (request, response) => {
     let body = ''
     for await (const chunk of request) body += chunk
@@ -37,6 +40,10 @@ async function fakeCoolify ({ statuses = ['queued', 'in_progress', 'finished'], 
     if (custom) return send(...custom)
     if (request.headers.authorization !== `Bearer ${token}`) return send(401, { message: 'Unauthenticated.' })
     const url = new URL(request.url, 'http://coolify')
+    if (request.method === 'GET' && url.pathname === `/api/v1/deployments/applications/${appUuid}`) {
+      const status = earlier[Math.min(listRequests++, earlier.length - 1)]
+      return send(200, { count: 1, deployments: [{ deployment_uuid: 'earlier-deployment', status, commit: 'fedcba9876543210fedcba9876543210fedcba98' }] })
+    }
     if (request.method === 'PATCH' && url.pathname === `/api/v1/applications/${appUuid}`) {
       Object.assign(application, JSON.parse(body))
       return send(200, { uuid: appUuid })
@@ -72,7 +79,8 @@ async function deploy (env) {
   let output = ''
   child.stdout.setEncoding('utf8').on('data', data => { output += data })
   child.stderr.setEncoding('utf8').on('data', data => { output += data })
-  const [code] = await once(child, 'exit')
+  // After 'close', not 'exit', all the output has arrived.
+  const [code] = await once(child, 'close')
   return { code, output }
 }
 
@@ -83,7 +91,8 @@ test('sets the release commit on the application, deploys it and waits until Coo
 
   expect(code, output).toBe(0)
   expect(coolify.application.git_commit_sha).toBe(releaseSha)
-  const [setCommit, request, ...polls] = coolify.requests
+  const [earlier, setCommit, request, ...polls] = coolify.requests
+  expect(earlier).toMatchObject({ method: 'GET', url: `/api/v1/deployments/applications/${appUuid}?skip=0&take=10` })
   expect(setCommit).toMatchObject({ method: 'PATCH', body: { git_commit_sha: releaseSha } })
   expect(request).toMatchObject({ method: 'GET', url: `/api/v1/deploy?uuid=${appUuid}&force=false` })
   expect(polls.length).toBe(3)
@@ -155,7 +164,7 @@ test('fails, naming the answer but not the address, when the token is refused', 
   const { code, output } = await deploy({ COOLIFY_URL: coolify.url, COOLIFY_TOKEN: 'wrong' })
 
   expect(code).toBe(1)
-  expect(output).toContain('Setting the commit: the Coolify API answered 401.')
+  expect(output).toContain('Checking for earlier deployments: the Coolify API answered 401.')
   expect(coolify.requests).toHaveLength(1)
   expectNothingPrivate(output, coolify)
 })
@@ -167,7 +176,7 @@ test('fails without naming the address when Coolify cannot be reached', async ()
   const { code, output } = await deploy({ COOLIFY_URL: coolify.url })
 
   expect(code).toBe(1)
-  expect(output).toMatch(/Setting the commit: could not reach the Coolify API \(\w+\)\./)
+  expect(output).toMatch(/Checking for earlier deployments: could not reach the Coolify API \(\w+\)\./)
   expectNothingPrivate(output, coolify)
 })
 
@@ -190,4 +199,38 @@ test('in GitHub Actions, masks the address and the UUIDs, and reports failures a
   const masked = output.split('\n').filter(line => line.startsWith('::add-mask::')).map(line => line.slice('::add-mask::'.length))
   expect(masked).toEqual(expect.arrayContaining([coolify.url, new URL(coolify.url).host, appUuid, deploymentUuid]))
   expect(output).toMatch(/^::error::The deployment of commit \w+ ended as failed\./m)
+})
+
+test('waits for an earlier deployment of the application to end before setting the commit', async () => {
+  const coolify = await fakeCoolify({ earlier: ['in_progress', 'queued', 'in_progress', 'failed'] })
+
+  const { code, output } = await deploy({ COOLIFY_URL: coolify.url })
+
+  expect(code, output).toBe(0)
+  const firstChange = coolify.requests.findIndex(r => r.method === 'PATCH')
+  expect(firstChange).toBe(4)
+  expect(output).toContain('An earlier deployment of the application is still in_progress: waiting for it to end.')
+  expectNothingPrivate(output, coolify)
+})
+
+test('fails without changing the application when an earlier deployment does not end in time', async () => {
+  const coolify = await fakeCoolify({ earlier: ['in_progress'] })
+
+  const { code, output } = await deploy({ COOLIFY_URL: coolify.url, DEPLOY_TIMEOUT_SECONDS: '0.2' })
+
+  expect(code).toBe(1)
+  expect(output).toContain('An earlier deployment of the application did not end within 0.2 seconds')
+  expect(coolify.requests.filter(r => r.method !== 'GET' || !r.url.startsWith('/api/v1/deployments/applications/'))).toEqual([])
+})
+
+test('fails without changing the application when its deployments cannot be listed', async () => {
+  const coolify = await fakeCoolify({
+    answer: request => request.url.startsWith('/api/v1/deployments/applications/') && [500, { message: 'Server error' }]
+  })
+
+  const { code, output } = await deploy({ COOLIFY_URL: coolify.url })
+
+  expect(code).toBe(1)
+  expect(output).toContain('Checking for earlier deployments: the Coolify API answered 500.')
+  expect(coolify.requests.every(r => r.method === 'GET' && r.url.startsWith('/api/v1/deployments/applications/'))).toBe(true)
 })

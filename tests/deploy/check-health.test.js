@@ -36,7 +36,8 @@ async function checkHealth (env) {
   let output = ''
   child.stdout.setEncoding('utf8').on('data', data => { output += data })
   child.stderr.setEncoding('utf8').on('data', data => { output += data })
-  const [code] = await once(child, 'exit')
+  // After 'close', not 'exit', all the output has arrived.
+  const [code] = await once(child, 'close')
   return { code, output }
 }
 

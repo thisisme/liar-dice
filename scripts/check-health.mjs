@@ -32,16 +32,18 @@ const interval = seconds('POLL_INTERVAL_SECONDS', 5) * 1000
 
 const deadline = Date.now() + timeout
 let last
-for (;;) {
+for (let first = true; ; first = false) {
+  const left = deadline - Date.now()
+  if (!first && left <= 0) fail(`${health} did not answer ok within ${timeout / 1000} seconds (last: ${last}).`)
   try {
-    const response = await fetch(health, { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
+    // No request outlasts the deadline, so no late answer counts.
+    const response = await fetch(health, { cache: 'no-store', signal: AbortSignal.timeout(Math.min(10_000, Math.max(left, 1))) })
     const body = (await response.text()).trim()
     if (response.status === 200 && body === 'ok') break
     last = `status ${response.status}`
   } catch (error) {
     last = error.cause?.code ?? error.name
   }
-  if (Date.now() >= deadline) fail(`${health} did not answer ok within ${timeout / 1000} seconds (last: ${last}).`)
-  await new Promise(resolve => setTimeout(resolve, interval))
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(interval, deadline - Date.now()))))
 }
 console.log(`${health} answers ok.`)
