@@ -283,7 +283,8 @@ describe('the key of a seat that was taken away', () => {
     extra.send({ type: 'join', code: table.code, name: 'Bo', ...keysOf(key), opening: 3000000 })
     expect(names((await extra.next()).session)).toEqual(['Anna', 'Bo'])
     await table.phones.Anna.next('session')
-    // The page of the player has forgotten that seat, and cannot join as Bo while it is there.
+    // A device without the key of the delayed Join, as a page that forgot it or joined under
+    // another name before it arrived: it cannot join as Bo while that seat is there.
     const bo = await table.server.connect()
     const again = { type: 'join', code: table.code, name: 'Bo', key: 's'.repeat(22), keys: ['s'.repeat(22)], opening: 4000000 }
     bo.send(again)
