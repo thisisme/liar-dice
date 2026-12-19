@@ -6,14 +6,14 @@
         <option v-for="option in hands" :key="option" :value="option">{{ option }}</option>
       </select>
     </div>
-    <div v-for="(label, position) in faceLabels" :key="position" class="field">
+    <div v-for="(label, position) in labels" :key="position" class="field">
       <label :for="`announce-face-${position}`">{{ label }}</label>
       <select
         :id="`announce-face-${position}`"
-        :value="choice.faces[position]"
-        @change="chooseFace(position, Number($event.target.value))"
+        :value="named(choice)[position] ?? NONE"
+        @change="choose(position, Number($event.target.value))"
       >
-        <option v-for="face in facesOffered(position)" :key="face" :value="face">{{ FACE_NAMES[face] }}</option>
+        <option v-for="face in facesOffered(position)" :key="face" :value="face">{{ FACE_NAMES[face] ?? 'None' }}</option>
       </select>
     </div>
     <button type="submit">Announce</button>
@@ -30,9 +30,18 @@ const FACE_LABELS = {
   'Low straight': [],
   'High straight': []
 }
+const KICKER_LABELS = ['Leftover die', 'Second leftover die', 'Third leftover die', 'Fourth leftover die']
+
+// The value of the "None" choice for a leftover die: no face.
+const NONE = 0
+
+// The faces an Announcement names, in the order they are chosen: the Hand's faces,
+// then its leftover dice (Kickers), highest first.
+const named = ({ faces, kickers }) => [...faces, ...kickers]
 
 // Offers only Announcements that rank higher than the previous one, whatever the
-// dice show. The choice is always one of them, the lowest to begin with.
+// dice show. The choice is always one of them, the lowest to begin with. The leftover
+// dice are chosen one at a time: the next one is offered once one is named.
 export default {
   name: 'AnnounceForm',
   props: {
@@ -57,27 +66,42 @@ export default {
         this.choice = this.offered.find(announcement => announcement.hand === hand)
       }
     },
-    faceLabels () {
-      return FACE_LABELS[this.choice.hand] ?? ['Face']
+    // A label for each choice on screen: the Hand's faces, the leftover dice named so far,
+    // and one more leftover die if the Hand can have one.
+    labels () {
+      const { hand, faces, kickers } = this.choice
+      const labels = [...(FACE_LABELS[hand] ?? ['Face']), ...KICKER_LABELS.slice(0, kickers.length + 1)]
+      return labels.slice(0, faces.length + kickers.length + 1)
+        .filter((_, position) => position < faces.length + kickers.length || this.facesOffered(position).some(face => face !== NONE))
     }
   },
   created () {
     this.FACE_NAMES = FACE_NAMES
+    this.NONE = NONE
   },
   methods: {
+    named,
     // Announcements of the chosen Hand that share the faces chosen before this one.
     matching (position) {
-      const { hand, faces } = this.choice
-      return this.offered.filter(announcement => announcement.hand === hand &&
-        announcement.faces.slice(0, position).every((face, index) => face === faces[index]))
+      const chosen = named(this.choice).slice(0, position)
+      return this.offered.filter(announcement => announcement.hand === this.choice.hand &&
+        chosen.every((face, index) => face === named(announcement)[index]))
     },
+    // The faces offered at this position, lowest first, with NONE first for a leftover
+    // die that can be left out.
     facesOffered (position) {
-      return [...new Set(this.matching(position).map(({ faces }) => faces[position]))]
+      return [...new Set(this.matching(position).map(announcement => named(announcement)[position] ?? NONE))]
     },
-    // Keeps the face chosen after this one if it is still allowed.
-    chooseFace (position, face) {
-      const allowed = this.matching(position).filter(({ faces }) => faces[position] === face)
-      this.choice = allowed.find(({ faces }) => faces[position + 1] === this.choice.faces[position + 1]) ?? allowed[0]
+    // Keeps as many of the faces chosen after this one as are still allowed.
+    choose (position, face) {
+      const allowed = this.matching(position).filter(announcement => (named(announcement)[position] ?? NONE) === face)
+      const later = named(this.choice).slice(position + 1)
+      const kept = announcement => {
+        const faces = named(announcement).slice(position + 1)
+        const differs = later.findIndex((face, index) => face !== faces[index])
+        return differs === -1 ? later.length : differs
+      }
+      this.choice = allowed.reduce((best, announcement) => kept(announcement) > kept(best) ? announcement : best)
     }
   }
 }

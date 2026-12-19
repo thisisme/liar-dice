@@ -13,7 +13,7 @@ const ABANDONED_AFTER = 60 * 60 * 1000
 // What a seated device can send during a Game, with the fields each message has.
 const GAME_MESSAGES = {
   roll: ['type'],
-  announce: ['type', 'hand', 'faces'],
+  announce: ['type', 'hand', 'faces', 'kickers'],
   accept: ['type'],
   'open-roll': ['type', 'die'],
   'hidden-roll': ['type', 'dice'],

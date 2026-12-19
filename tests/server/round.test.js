@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import {
-  accept, announce, challenge, FIVE_ACES, FIVE_NINES, hiddenRoll, openRoll, roll, startGame
+  accept, announce, challenge, FIVE_ACES, FIVE_NINES, hiddenRoll, openRoll, roll, startGame, withKickers
 } from './game-table.js'
 
 test('the starter throws all five dice hidden, and only the starter receives them', async () => {
@@ -33,7 +33,7 @@ test('an Announcement reaches everyone and passes the Turn, while only the annou
     turn: 1,
     phase: 'respond',
     rollOff: before.game.rollOff,
-    announcement: { player: 0, hand: 'Two pair', faces: [5, 3] }
+    announcement: { player: 0, hand: 'Two pair', faces: [5, 3], kickers: [] }
   }
   expect(anna.game).toEqual({ ...shared, dice: [1, 2, 2, 4, 6] })
   expect(bo.game).toEqual(shared)
@@ -51,7 +51,7 @@ test('Accepting hands the same hidden dice to the next player alone', async () =
     turn: 1,
     phase: 'announce',
     rollOff: before.game.rollOff,
-    announcement: { player: 0, hand: 'One pair', faces: [5] }
+    announcement: { player: 0, hand: 'One pair', faces: [5], kickers: [] }
   }
   expect(anna.game).toEqual(shared)
   expect(bo.game).toEqual({ ...shared, dice: [1, 2, 2, 4, 6] })
@@ -99,8 +99,30 @@ test('any higher Announcement can be made whatever the dice show, and no equal o
     }
     const [view] = await act(player, announce(...ASCENDING[step]))
     const [hand, ...faces] = ASCENDING[step]
-    expect(view.game.announcement).toEqual({ player, hand, faces })
+    expect(view.game.announcement).toEqual({ player, hand, faces, kickers: [] })
   }
+})
+
+// Faces: 9 = 1, 10 = 2, J = 3, Q = 4, K = 5, A = 6.
+test('naming the leftover dice raises an Announcement, and a leftover die not named counts as a nine', async () => {
+  const { act, refused } = await startGame([FIVE_NINES])
+  const threeTens = announce('Three of a kind', 2)
+  await act(0, roll)
+  await act(0, threeTens)
+  await act(1, accept)
+
+  const [view] = await act(1, withKickers(threeTens, 4))
+  expect(view.game.announcement).toEqual({ player: 1, hand: 'Three of a kind', faces: [2], kickers: [4] })
+
+  await act(2, accept)
+  expect(await refused(2, withKickers(threeTens, 4, 1))).toBe('announcement-too-low')
+  expect(await refused(2, withKickers(threeTens, 4))).toBe('announcement-too-low')
+  await act(2, withKickers(threeTens, 4, 3))
+
+  await act(0, accept)
+  expect(await refused(0, withKickers(threeTens, 4, 3))).toBe('announcement-too-low')
+  const [last] = await act(0, withKickers(threeTens, 5, 1))
+  expect(last.game.announcement).toEqual({ player: 0, hand: 'Three of a kind', faces: [2], kickers: [5] })
 })
 
 test.each([
@@ -116,12 +138,31 @@ test.each([
   ['nested faces', 'One pair', [[5]]],
   ['the same face twice in two pair', 'Two pair', [5, 5]],
   ['the lower pair first', 'Two pair', [3, 5]],
-  ['the same face twice in a full house', 'Full house', [5, 5]]
-])('an Announcement with %s is refused', async (_problem, hand, faces) => {
+  ['the same face twice in a full house', 'Full house', [5, 5]],
+  ['a leftover die that makes three tens four', 'Three of a kind', [2], [4, 2]],
+  ['a leftover die that makes a pair of tens three', 'One pair', [2], [2]],
+  ['two equal leftover dice that make a pair two', 'One pair', [2], [5, 5]],
+  ['two equal leftover dice that make three of a kind a full house', 'Three of a kind', [2], [5, 5]],
+  ['a leftover die that makes two pair a full house', 'Two pair', [5, 3], [3]],
+  ['a leftover die above the highest single number', 'Highest single number', [4], [5]],
+  ['leftover dice that make a straight', 'Highest single number', [6], [5, 4, 3, 2]],
+  ['leftover dice that would make a straight, with the nine named', 'Highest single number', [5], [4, 3, 2, 1]],
+  ['leftover dice that make a straight with the nine not named', 'Highest single number', [5], [4, 3, 2]],
+  ['a nine left over from three nines', 'Three of a kind', [1], [1]],
+  ['leftover dice lowest first', 'One pair', [2], [3, 4]],
+  ['too many leftover dice', 'One pair', [2], [6, 5, 4, 3]],
+  ['a leftover die for a full house', 'Full house', [3, 2], [6]],
+  ['a leftover die for a straight', 'Low straight', [], [6]],
+  ['a leftover die for five of a kind', 'Five of a kind', [2], [6]],
+  ['leftover dice that are not a list', 'One pair', [2], 5],
+  ['a leftover die as text', 'One pair', [2], ['5']],
+  ['leftover dice given as null', 'One pair', [2], null]
+])('an Announcement with %s is refused', async (_problem, hand, faces, ...kickers) => {
   const { act, refused } = await startGame([[1, 2, 2, 4, 6]])
   await act(0, roll)
 
-  expect(await refused(0, { type: 'announce', hand, faces })).toBe('invalid-announcement')
+  const message = { type: 'announce', hand, faces, ...(kickers.length && { kickers: kickers[0] }) }
+  expect(await refused(0, message)).toBe('invalid-announcement')
 
   const [anna] = await act(0, announce('One pair', 2))
   expect(anna.game.phase).toBe('respond')
@@ -151,10 +192,11 @@ test('a Challenge shows the dice and the same result to everyone, and the challe
       phase: 'roll',
       rollOff: view.game.rollOff,
       result: {
-        announcement: { player: 0, hand: 'Three of a kind', faces: [4] },
+        announcement: { player: 0, hand: 'Three of a kind', faces: [4], kickers: [] },
         dice: [1, 2, 2, 4, 6],
         hand: 'One pair',
         faces: [2],
+        kickers: [6, 4, 1],
         challenger: 1,
         loser: 0
       }
@@ -167,7 +209,15 @@ test.each([
   ['a lower type', [1, 1, 1, 2, 2], ['Four of a kind', 1], 0],
   ['a lower face', [4, 4, 4, 6, 6], ['Three of a kind', 5], 1],
   ['the same type with a lower face', [4, 4, 1, 2, 6], ['One pair', 5], 0],
-  ['the same pair with other leftover dice', [5, 5, 1, 2, 3], ['One pair', 5], 1],
+  ['the same pair with lower leftover dice', [5, 5, 1, 2, 3], ['One pair', 5], 0, [4]],
+  ['the same pair and higher leftover dice than the nines not named', [5, 5, 1, 2, 3], ['One pair', 5], 1],
+  ['exactly the announced pair and leftover dice, with a nine not named', [5, 5, 1, 2, 4], ['One pair', 5], 1, [4, 2]],
+  ['three tens with higher leftover dice', [2, 5, 2, 1, 2], ['Three of a kind', 2], 1, [4, 3]],
+  ['three tens with a lower second leftover die', [2, 5, 2, 1, 2], ['Three of a kind', 2], 0, [5, 3]],
+  ['three tens with the same leftover dice, the nine not named', [2, 5, 2, 1, 2], ['Three of a kind', 2], 1, [5]],
+  ['the leftover die of two pair', [5, 5, 3, 3, 2], ['Two pair', 5, 3], 0, [4]],
+  ['the leftover die of four of a kind', [6, 6, 6, 6, 4], ['Four of a kind', 6], 1, [3]],
+  ['the leftover dice of a highest single number', [6, 4, 3, 2, 1], ['Highest single number', 6], 0, [5]],
   ['two pair with a lower second pair', [5, 5, 2, 2, 6], ['Two pair', 5, 3], 0],
   ['two pair with a higher second pair', [5, 5, 4, 4, 1], ['Two pair', 5, 3], 1],
   ['a full house with a lower three', [2, 2, 2, 6, 6], ['Full house', 3, 1], 0],
@@ -176,10 +226,10 @@ test.each([
   ['exactly the announced straight', [5, 4, 3, 2, 1], ['Low straight'], 1],
   ['the lower straight', [5, 4, 3, 2, 1], ['High straight'], 0],
   ['a higher type', FIVE_NINES, ['Four of a kind', 6], 1]
-])('a Challenge to dice showing %s (%j, announced %j) costs player %i a Counter', async (_case, dice, announced, loser) => {
+])('a Challenge to dice showing %s (%j, announced %j) costs player %i a Counter (Kickers named: %j)', async (_case, dice, announced, loser, kickers = []) => {
   const { act } = await startGame([dice])
   await act(0, roll)
-  await act(0, announce(...announced))
+  await act(0, withKickers(announce(...announced), ...kickers))
 
   const [view] = await act(1, challenge)
 
@@ -304,7 +354,7 @@ test('an Open roll throws one die again and shows the result to everyone', async
       turn: 1,
       phase: 'announce',
       rollOff: view.game.rollOff,
-      announcement: { player: 0, hand: 'One pair', faces: [1] },
+      announcement: { player: 0, hand: 'One pair', faces: [1], kickers: [] },
       openDice: [5],
       rerolls: [{ type: 'open', count: 1, faces: [5], number: 1 }]
     })
@@ -327,7 +377,7 @@ test('a Hidden roll throws the chosen dice at once, and the others learn only ho
       turn: 1,
       phase: 'announce',
       rollOff: view.game.rollOff,
-      announcement: { player: 0, hand: 'One pair', faces: [1] },
+      announcement: { player: 0, hand: 'One pair', faces: [1], kickers: [] },
       rerolls: [{ type: 'hidden', count: 2, number: 1 }]
     })
   }
@@ -397,10 +447,11 @@ test('the open dice and the Rerolls go when the Round ends', async () => {
       phase: 'roll',
       rollOff: view.game.rollOff,
       result: {
-        announcement: { player: 1, hand: 'One pair', faces: [2] },
+        announcement: { player: 1, hand: 'One pair', faces: [2], kickers: [] },
         dice: [1, 1, 2, 4, 5],
         hand: 'One pair',
         faces: [1],
+        kickers: [5, 4, 2],
         challenger: 2,
         loser: 1
       }

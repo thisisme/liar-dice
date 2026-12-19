@@ -8,7 +8,9 @@ export function rollOffForFirstTurn (playerCount, rollDie) {
   while (contenders.length > 1) {
     const rolls = contenders.map(player => {
       const dice = rollFive(rollDie)
-      return { player, dice, shown: handOf(dice) }
+      // The roll-off ranks Hands by their faces alone: Kickers do not break a tie.
+      const { hand, faces } = handOf(dice)
+      return { player, dice, shown: { hand, faces } }
     })
     const highest = rolls.reduce((best, roll) => compareHands(roll.shown, best.shown) > 0 ? roll : best)
     contenders = rolls.filter(roll => compareHands(roll.shown, highest.shown) === 0).map(roll => roll.player)

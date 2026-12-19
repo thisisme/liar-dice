@@ -30,7 +30,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
   let dice = null
   // The only player who may see the dice.
   let holder = null
-  // The latest Announcement of this Round: { player, hand, faces }.
+  // The latest Announcement of this Round: { player, hand, faces, kickers }.
   let announcement = null
   // The Rerolls of the player who Accepted last, in order: { type, count, faces, number }.
   let rerolls = []
@@ -101,9 +101,9 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
       return reroll('hidden', places)
     },
 
-    announce (player, { hand, faces }) {
+    announce (player, { hand, faces, kickers }) {
       if (phase !== 'announce') return WRONG_MOMENT
-      const next = findAnnouncement(hand, faces)
+      const next = findAnnouncement(hand, faces, kickers)
       if (!next) return { reason: 'invalid-announcement', message: 'Choose a hand and its faces to announce.' }
       if (announcement && compareHands(next, announcement) <= 0) {
         return { reason: 'announcement-too-low', message: 'Announce a higher hand than the previous announcement.' }

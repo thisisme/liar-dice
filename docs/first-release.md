@@ -77,13 +77,15 @@ Highest first:
 The dice show 9, 10, J, Q, K and A, standing for 1 to 6.
 
 - An announcement names the hand type and the faces that make it: the face for one pair and for three, four or five of a kind; both faces for two pair; the three and then the pair for a full house; the highest face for highest single number. Straights need no face.
-- Hands of the same type are ranked by those faces, in the order given (for two pair, the higher pair first). Leftover dice are ignored.
+- An announcement may also name the leftover dice (kickers), highest first: up to three for one pair, two for three of a kind, one for two pair or four of a kind, and four after the highest for highest single number. Full house, straights and five of a kind have none. A leftover die that is not named counts as a 9, so "three tens, queen" and "three tens, queen, 9" are one announcement, and the app offers only the shorter form.
+- A leftover die cannot change the hand type: it cannot repeat a face of the hand or another leftover die ("three tens, ten" would be four tens), lie above the highest single number, or make a straight.
+- Hands of the same type are ranked by those faces, in the order given (for two pair, the higher pair first), then by the leftover dice, highest first. For example, lowest first: three tens; three tens, queen; three tens, queen, jack; three tens, king, 9. On a challenge, the real dice's leftover dice count the same way.
 - Nothing ranks above five aces, so that announcement can only be challenged.
 
 ### Setup
 
 - Each player starts with the same number of counters. The host picks 1 to 10 before starting; the default is 3.
-- For the first round, the app rolls five dice for every player. The highest hand starts, and ties for highest are rolled again.
+- For the first round, the app rolls five dice for every player. The highest hand starts, and ties for highest are rolled again. Here leftover dice do not count: two pairs of kings tie.
 
 ### A round
 
@@ -139,7 +141,8 @@ A round
 - [ ] An open die stays face up on the next turn, and is hidden again after a hidden roll.
 - [ ] A player can announce any hand that ranks higher than the previous announcement, whatever the dice show (three kings while holding two nines).
 - [ ] An announcement that does not rank higher than the previous one cannot be made. After five aces, only a challenge is possible.
-- [ ] Ranking is right for every hand type, including same-type comparisons by face.
+- [ ] Ranking is right for every hand type, including same-type comparisons by face and then by leftover dice.
+- [ ] A player can name the leftover dice of an announcement, one at a time, and is offered only those that keep the hand type and rank higher than the previous announcement.
 - [ ] A challenge takes a counter from the announcer when the dice rank lower, and from the challenger when they rank equal or higher.
 - [ ] The revealed dice and result stay on every device until the next starter rolls.
 - [ ] The challenger starts the next round, or the next player in order if the challenger is out.
