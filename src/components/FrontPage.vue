@@ -1,6 +1,9 @@
 <template>
   <main>
-    <h1>Liar's Dice</h1>
+    <div class="sign">
+      <img :src="CUP" alt="">
+      <h1>Liar's Dice</h1>
+    </div>
     <!-- Always present, so a refusal is read out even when focus cannot move to it -->
     <p class="visually-hidden" role="alert">{{ announcement }}</p>
 
@@ -84,6 +87,7 @@
 </template>
 
 <script>
+import CUP from '../assets/table/cup.svg'
 import TextField from './TextField.vue'
 
 // How long the region for `status` is on the screen before its text. A screen reader that
@@ -149,6 +153,7 @@ export default {
     }
   },
   created () {
+    this.CUP = CUP
     if (this.opening) this.status = `Opening session ${this.linkCode}…`
   },
   mounted () {
@@ -174,3 +179,25 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+.sign {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  border-bottom: 2px solid var(--brass-dark);
+}
+
+.sign img {
+  width: 4.5rem;
+  margin-bottom: -0.5rem;
+}
+
+.sign h1 {
+  margin: 0;
+  padding-bottom: 0.5rem;
+  border: none;
+  font-size: 2.5rem;
+}
+</style>

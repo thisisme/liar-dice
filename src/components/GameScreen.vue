@@ -2,15 +2,25 @@
   <main>
     <h1 ref="heading" tabindex="-1">{{ over ? 'Game over' : 'Game in progress' }}</h1>
     <RoundPanel />
+    <!-- After the Round, so that its controls come first by keyboard -->
+    <p class="mute">
+      <label><input v-model="muted" type="checkbox"> Mute sounds</label>
+    </p>
     <ScoreBoard v-if="over" />
 
     <h2 id="play-order-heading" ref="playOrder" tabindex="-1">Play order</h2>
-    <ol aria-labelledby="play-order-heading" class="players">
-      <li v-for="(player, index) in players" :key="player.name">
+    <ol aria-labelledby="play-order-heading" class="players seats">
+      <li v-for="(player, index) in players" :key="player.name" :class="{ turn: index === game.turn }">
         {{ player.name }}{{ index === you ? ' (you)' : '' }}
-        <strong v-if="player.host">Host</strong>
-        <div>{{ player.counters }} {{ player.counters === 1 ? 'counter' : 'counters' }}</div>
-        <template v-for="mark in marksOf(player, index)" :key="mark"><strong>{{ mark }}</strong>{{ ' ' }}</template>
+        <strong v-if="player.host" class="mark">Host</strong>
+        <strong v-if="player.counters === 0" class="mark">Out</strong>
+        <strong v-if="index === game.turn" class="mark">Current turn</strong>
+        <strong v-if="player.disconnected" class="mark">Disconnected</strong>
+        <strong v-if="player.removed" class="mark">Removed</strong>
+        <div class="counters">
+          <CounterStack v-if="player.counters" :count="player.counters" />
+          {{ player.counters }} {{ player.counters === 1 ? 'counter' : 'counters' }}
+        </div>
         <RemovePlayer :player="player" @focus-lost="$refs.playOrder?.focus()" />
       </li>
     </ol>
@@ -34,14 +44,21 @@
 </template>
 
 <script>
+import CounterStack from './CounterStack.vue'
 import DiceRow from './DiceRow.vue'
 import RemovePlayer from './RemovePlayer.vue'
 import RoundPanel from './RoundPanel.vue'
 import ScoreBoard from './ScoreBoard.vue'
+import { isMuted, setMuted } from '../sound.js'
 
 export default {
   name: 'GameScreen',
-  components: { DiceRow, RemovePlayer, RoundPanel, ScoreBoard },
+  components: { CounterStack, DiceRow, RemovePlayer, RoundPanel, ScoreBoard },
+  data () {
+    return {
+      muted: isMuted()
+    }
+  },
   computed: {
     game () {
       return this.$store.state.session.session.game
@@ -59,28 +76,63 @@ export default {
       return this.$store.state.session.removeError?.message
     }
   },
+  watch: {
+    muted (muted) {
+      setMuted(muted)
+    }
+  },
   mounted () {
     this.$refs.heading.focus()
-  },
-  methods: {
-    marksOf (player, index) {
-      return [
-        player.counters === 0 && 'Out',
-        index === this.game.turn && 'Current turn',
-        player.disconnected && 'Disconnected',
-        player.removed && 'Removed'
-      ].filter(Boolean)
-    }
   }
 }
 </script>
 
 <style scoped>
-li + li {
-  margin-top: 0.75rem;
+.mute {
+  margin: 1rem 0 0;
+}
+
+.mute label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.mute input {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--brass);
+  /* Light boxes stand out on the dark wood, as the dice checkboxes do on leather */
+  color-scheme: light;
+}
+
+/* The player whose Turn it is sits under the lamp. The text says so too. */
+.seats li {
+  padding-inline-start: 0.5rem;
+  border-inline-start: 4px solid transparent;
+}
+
+.seats .turn {
+  border-inline-start-color: var(--brass);
+  background: rgb(214 173 85 / 14%);
+}
+
+.counters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1rem;
 }
 
 .hands {
   padding-inline-start: 1.5rem;
+}
+
+.hands li + li {
+  margin-top: 0.75rem;
 }
 </style>

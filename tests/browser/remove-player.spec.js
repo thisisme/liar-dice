@@ -70,7 +70,7 @@ test('removing the player whose Turn it is cancels the Round on every screen, an
   const cancelled = 'Bo was removed from the game. The round is cancelled, and nobody loses a counter for it.'
   for (const page of [anna, cleo]) {
     await expect(page.getByText(cancelled, { exact: true })).toBeVisible()
-    await expect(counters(page).nth(1)).toHaveText(/^Bo\s*0 counters\s*Out Removed\s*$/)
+    await expect(counters(page).nth(1)).toHaveText(/^Bo\s*Out\s*Removed\s*0 counters\s*$/)
     await expect(openDice(page)).toHaveCount(0)
     await expect(page.getByText(/announced|made an open roll/)).toHaveCount(0)
   }
@@ -156,7 +156,7 @@ for (const [startingCounters, out] of [[2, false], [1, true]]) {
 
     await button(anna, 'Remove Bo').click()
 
-    await expect(counters(cleo).nth(1)).toContainText('Out Removed')
+    await expect(counters(cleo).nth(1)).toHaveText(/\sOut\s*Removed\s/)
     await expect(turnHeading(cleo)).toHaveText('Your turn')
     await expect(cleo.getByText('Bo puts a counter in the pot.', { exact: true })).toBeVisible()
     await expect(cleo.getByText('Bo has no counters left and is out of the game.', { exact: true })).toHaveCount(out ? 1 : 0)
@@ -238,7 +238,7 @@ test('the Host can act while removals wait for their answers', async ({ browser,
 
   await expectDice(hiddenDice(anna), Array(5).fill('Ace'))
   await expect(turnHeading(anna)).toBeFocused()
-  for (const place of [2, 3]) await expect(counters(anna).nth(place)).toContainText('Out Removed')
+  for (const place of [2, 3]) await expect(counters(anna).nth(place)).toHaveText(/\sOut\s*Removed\s/)
   for (const alert of await anna.getByRole('alert').all()) await expect(alert).toBeEmpty()
 })
 

@@ -3,12 +3,12 @@
 </template>
 
 <script>
-import nine from '../assets/dices/nine.svg'
-import ten from '../assets/dices/ten.svg'
-import jack from '../assets/dices/jack.svg'
-import queen from '../assets/dices/queen.svg'
-import king from '../assets/dices/king.svg'
-import ace from '../assets/dices/ace.svg'
+import nine from '../assets/table/nine.svg'
+import ten from '../assets/table/ten.svg'
+import jack from '../assets/table/jack.svg'
+import queen from '../assets/table/queen.svg'
+import king from '../assets/table/king.svg'
+import ace from '../assets/table/ace.svg'
 
 const IMAGES = { 1: nine, 2: ten, 3: jack, 4: queen, 5: king, 6: ace }
 
