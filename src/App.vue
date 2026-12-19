@@ -239,6 +239,10 @@ a {
   margin-bottom: 1rem;
 }
 
+.form-error:empty {
+  margin: 0;
+}
+
 /* Brass plates, pressed into the table when used */
 button {
   min-height: 2.75rem;
@@ -308,7 +312,7 @@ button:disabled {
   border-bottom: 1px solid rgb(201 154 104 / 30%);
 }
 
-/* A stamped tag next to a player's name: Host, Out, Disconnected, Current turn */
+/* A stamped tag next to a player's name: Host, Out, Current turn, Disconnected, Removed */
 .mark {
   display: inline-block;
   margin-inline-start: 0.25em;

@@ -19,14 +19,16 @@
     </div>
     <button type="button" @click="copyLink">Copy link</button>
 
-    <h2 id="players-heading">Players</h2>
+    <h2 id="players-heading" ref="players" tabindex="-1">Players</h2>
     <ol aria-labelledby="players-heading" class="players">
       <li v-for="(player, index) in session.players" :key="player.name">
         {{ player.name }}{{ index === you ? ' (you)' : '' }}
         <strong v-if="player.host" class="mark">Host</strong>
         <strong v-if="player.disconnected" class="mark">Disconnected</strong>
+        <RemovePlayer :player="player" @focus-lost="$refs.players?.focus()" />
       </li>
     </ol>
+    <p class="form-error" role="alert">{{ removeError }}</p>
     <p>{{ session.players.length }} of 8 places taken.</p>
 
     <form v-if="isHost" ref="start" @submit.prevent="start">
@@ -62,11 +64,12 @@
 
 <script>
 import { connectionNews } from '../connection-news.js'
+import RemovePlayer from './RemovePlayer.vue'
 import ScoreBoard from './ScoreBoard.vue'
 
 export default {
   name: 'WaitingList',
-  components: { ScoreBoard },
+  components: { RemovePlayer, ScoreBoard },
   data () {
     return {
       status: '',
@@ -93,6 +96,9 @@ export default {
     startError () {
       const error = this.$store.state.session.error
       return error?.form === 'start' ? error : null
+    },
+    removeError () {
+      return this.$store.state.session.removeError?.message
     },
     startDescription () {
       const ids = []

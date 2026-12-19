@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { openPhone, test } from './phones.js'
+import { controlConnection, openPhone, test } from './phones.js'
 import {
   button, counters, expectDice, expectEveryScreenGood, FIVE_ACES, hiddenDice, join, openDice, openSession, PAIR_OF_TENS,
   readOut, startGame, stopServer, turnHeading, yourDice
@@ -8,7 +8,7 @@ import {
 test.afterEach(stopServer)
 
 const LOST = 'The connection to the game was lost. Connecting again…'
-const WAITS_FOR_BO = 'Bo is disconnected. The game waits until they are back.'
+const WAITS_FOR_BO = 'Bo is disconnected. The game waits until they are back or the host removes them.'
 const MOVED = 'You opened this session in another tab or window. Reload this page to play here instead.'
 
 const waitingList = page => page.getByRole('list', { name: 'Players' }).getByRole('listitem')
@@ -31,33 +31,6 @@ async function createSession (page, name) {
   await page.getByRole('region', { name: 'Start a new session' }).getByLabel('Your name').fill(name)
   await button(page, 'Create session').click()
   return page.getByLabel('Link to share').inputValue()
-}
-
-// Puts the connection of a page in the hands of the test: `cut` loses it as a network
-// does, `silence` leaves it open with nothing coming through, `restore` lets new ones work.
-async function controlConnection (page) {
-  let blocked = false
-  let routes = []
-  await page.routeWebSocket('**/ws', route => {
-    if (blocked) return route.close()
-    const connection = { route, server: route.connectToServer(), silent: false }
-    routes.push(connection)
-    route.onMessage(message => { if (!connection.silent) connection.server.send(message) })
-    connection.server.onMessage(message => { if (!connection.silent) route.send(message) })
-  })
-  return {
-    async cut () {
-      blocked = true
-      for (const { route, server } of routes) await Promise.all([route.close(), server.close()])
-      routes = []
-    },
-    silence () {
-      routes.forEach(connection => { connection.silent = true })
-    },
-    restore () {
-      blocked = false
-    }
-  }
 }
 
 test('a player closes the page on their Turn and reopens the link: same Counters and dice, while the others wait', async ({ browser, baseURL }) => {
@@ -112,13 +85,13 @@ test('in the waiting list, the Host role moves to the next connected player, who
 
   const { open } = await closeAndOpen(anna, link)
   for (const page of [bo, cleo]) {
-    await expect(waitingList(page).nth(0)).toHaveText('Anna Disconnected')
+    await expect(waitingList(page).nth(0)).toHaveText(page === bo ? 'Anna Disconnected Remove Anna' : 'Anna Disconnected')
     await expect(readOut(page)).toHaveText('Anna is disconnected.')
     await expectEveryScreenGood(page)
   }
   // The next Host after Bo is Cleo, as Anna is away.
   await bo.close()
-  await expect(waitingList(cleo)).toHaveText(['Anna Disconnected', 'Bo Disconnected', 'Cleo (you) Host'])
+  await expect(waitingList(cleo)).toHaveText(['Anna Disconnected Remove Anna', 'Bo Disconnected Remove Bo', 'Cleo (you) Host'])
   await expect(readOut(cleo)).toHaveText('Bo is disconnected. You are now the host.')
   await expectEveryScreenGood(cleo)
 
@@ -207,7 +180,7 @@ test('a Host who is away in the page returns as a player, with focus on the scre
   await button(anna, 'Start game').focus()
 
   await connection.cut()
-  await expect(waitingList(bo)).toHaveText(['Anna Disconnected', 'Bo (you) Host'])
+  await expect(waitingList(bo)).toHaveText(['Anna Disconnected Remove Anna', 'Bo (you) Host'])
   connection.restore()
 
   await expect(waitingList(anna)).toHaveText(['Anna (you)', 'Bo Host'])
@@ -654,7 +627,7 @@ test('a player who closes the page and joins again by code with their own name h
   await expect(waitingList(bo)).toHaveText(['Anna Host', 'Bo (you)'])
 
   const again = await (await closeAndOpen(bo, '/')).open()
-  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo Disconnected'])
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo Disconnected Remove Bo'])
   await joinByCode(again, link, 'Bo')
 
   await expect(waitingList(again)).toHaveText(['Anna Host', 'Bo (you)'])
@@ -930,7 +903,7 @@ test('the marks for disconnected players fit long names on a screen 320 CSS pixe
   await cleo.close()
 
   await expect(counters(bo).getByText('Disconnected', { exact: true })).toHaveCount(2)
-  await expect(bo.getByText(`${names[0]} is disconnected. The game waits until they are back.`, { exact: true })).toBeVisible()
+  await expect(bo.getByText(`${names[0]} is disconnected. The game waits until they are back or the host removes them.`, { exact: true })).toBeVisible()
   await expectEveryScreenGood(bo)
 })
 
@@ -1129,7 +1102,7 @@ test('a tab whose seat is gone does not cost a newer tab its own', async ({ brow
 
   connection.restore()
   await expect(old.getByLabel('Your name'))
-    .toHaveAccessibleDescription('You no longer have a place in this session. Type a name to join again.')
+    .toHaveAccessibleDescription('You no longer have a place in this session. You can join as a new player when no game is in progress.')
 
   await newer.reload()
   await expect(waitingList(newer)).toHaveText(['Anna Host', 'Bo (you)'])
@@ -1283,7 +1256,7 @@ async function startWithoutCleo (browser, baseURL, throws, startingCounters) {
   await cleo.reload()
   await expect(waitingList(cleo)).toHaveText(['Anna Host', 'Bo', 'Cleo (you)'])
   await connection.cut()
-  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo', 'Cleo Disconnected'])
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo', 'Cleo Disconnected Remove Cleo'])
   await anna.getByLabel('Starting counters').selectOption(String(startingCounters))
   await button(anna, 'Start game').click()
   return { anna, bo, cleo, connection }
@@ -1466,7 +1439,7 @@ test('a player who was away from the waiting list hears that someone joined and 
   await bo.close()
   connection.restore()
 
-  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo Disconnected'])
+  await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo Disconnected Remove Bo'])
   await expect(readOut(anna)).toHaveText('Bo joined. Bo is disconnected.')
 })
 

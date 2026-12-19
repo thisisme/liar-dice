@@ -8,7 +8,7 @@
     </p>
     <ScoreBoard v-if="over" />
 
-    <h2 id="play-order-heading">Play order</h2>
+    <h2 id="play-order-heading" ref="playOrder" tabindex="-1">Play order</h2>
     <ol aria-labelledby="play-order-heading" class="players seats">
       <li v-for="(player, index) in players" :key="player.name" :class="{ turn: index === game.turn }">
         {{ player.name }}{{ index === you ? ' (you)' : '' }}
@@ -16,12 +16,15 @@
         <strong v-if="player.counters === 0" class="mark">Out</strong>
         <strong v-if="index === game.turn" class="mark">Current turn</strong>
         <strong v-if="player.disconnected" class="mark">Disconnected</strong>
+        <strong v-if="player.removed" class="mark">Removed</strong>
         <div class="counters">
           <CounterStack v-if="player.counters" :count="player.counters" />
           {{ player.counters }} {{ player.counters === 1 ? 'counter' : 'counters' }}
         </div>
+        <RemovePlayer :player="player" @focus-lost="$refs.playOrder?.focus()" />
       </li>
     </ol>
+    <p class="form-error" role="alert">{{ removeError }}</p>
 
     <section aria-labelledby="roll-off-heading">
       <h2 id="roll-off-heading">Opening roll-off</h2>
@@ -43,13 +46,14 @@
 <script>
 import CounterStack from './CounterStack.vue'
 import DiceRow from './DiceRow.vue'
+import RemovePlayer from './RemovePlayer.vue'
 import RoundPanel from './RoundPanel.vue'
 import ScoreBoard from './ScoreBoard.vue'
 import { isMuted, setMuted } from '../sound.js'
 
 export default {
   name: 'GameScreen',
-  components: { CounterStack, DiceRow, RoundPanel, ScoreBoard },
+  components: { CounterStack, DiceRow, RemovePlayer, RoundPanel, ScoreBoard },
   data () {
     return {
       muted: isMuted()
@@ -67,6 +71,9 @@ export default {
     },
     you () {
       return this.$store.state.session.you
+    },
+    removeError () {
+      return this.$store.state.session.removeError?.message
     }
   },
   watch: {

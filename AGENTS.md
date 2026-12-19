@@ -2,7 +2,7 @@
 
 ## Goal
 
-A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. Players can create and join a Session. The Host can choose starting Counters and start a Game. Every device shows the opening roll-off, play order, Counters and first Turn. Players then play Rounds: roll hidden dice, Announce, Accept (and Reroll, open or hidden) or Challenge. Each throw and Challenge shows a short moment with sound on every device, which each player can mute. Players without Counters watch, the last one with Counters wins, and the Host can play again with the same Session and scoreboard. A player who disconnects keeps their seat, and gets it back by reopening the link or joining by code again in the same browser, unless the Host has played again in the meantime. A Session ends after an hour with nobody connected, or when the server restarts. `shared/hands.mjs` ranks Hands for both the server and the client. The screens are a late-night bar table: before changing how anything looks, read `docs/design.md`. Keep the game rules and interface as they are unless the task asks to change them.
+A browser liar's dice game for two to eight players, each on their own device: a Vue 3 and Vuex 4 client built with Vite, and a Node WebSocket server (`ws`) in `server/` that holds the game. Players can create and join a Session. The Host can choose starting Counters and start a Game. Every device shows the opening roll-off, play order, Counters and first Turn. Players then play Rounds: roll hidden dice, Announce, Accept (and Reroll, open or hidden) or Challenge. Each throw and Challenge shows a short moment with sound on every device, which each player can mute. Players without Counters watch, the last one with Counters wins, and the Host can play again with the same Session and scoreboard. A player who disconnects keeps their seat, and gets it back by reopening the link or joining by code again in the same browser, unless the Host has removed them or played again in the meantime. The Host can remove a disconnected player, in the waiting list or during a Game: they are then out, and the Round is cancelled if it was their Turn or their Announcement awaits an answer. A Session ends after an hour with nobody connected, or when the server restarts. `shared/hands.mjs` ranks Hands for both the server and the client. The screens are a late-night bar table: before changing how anything looks, read `docs/design.md`. Keep the game rules and interface as they are unless the task asks to change them.
 
 ## First release
 
@@ -47,22 +47,27 @@ A change is verified when all of these pass:
    - On the Challenge, every window shows the cup lift and a Counter drop into the Pot, with their sounds.
    - The other two play a Round. The player who is out watches without seeing hidden dice. After the Challenge every window names the winner and shows one Game won on the scoreboard.
    - Only the Host can play again. Every window returns to the waiting list with the same link and the scoreboard, a fourth player joins with no Games won, and the Host starts with another number of Counters.
+   - A player other than the Host closes the page on their Turn. Only the Host can remove them. Every window then says that the Round is cancelled, shows that player as out and removed with everyone else's Counters as they were, and gives the next player the Turn. Reopening the link, the removed player is told that they have no place and cannot join this Game.
+   - The other players close their pages too. The Host removes them one by one, and wins once nobody else has Counters.
 
 Report any step you could not run, in the PR body.
 
 ## Known behaviour
 
-Gaps that later first-release issues close. Change them only when the task is about them.
-
-- The Host cannot remove a disconnected player. The Game waits for them on their Turn until they return.
-
-Accepted limitations:
+Accepted limitations. Change them only when the task is about them.
 
 - Two tabs of one browser that open the same Session, or join it in one of them, within the same millisecond can get equal or reversed numbers (`nextOpening` in `src/seats.js`). The older tab can then take or keep the seat. Reloading the other tab moves the seat there.
 - A page whose connection died without the browser noticing can show old hidden dice until it finds out: within about 25 seconds while it is open, as it checks the connection every 15 seconds, or within about 8 seconds of the player returning to it. The player has seen those dice before, but the next player may have Accepted them since.
 - Two tabs of one browser that join the same Session under different names at the same time can get a seat each, if neither knows of the other's Join yet. The browser then keeps only one of them. Otherwise a browser has one seat in a Session: joining again gives that seat back, with the name it was first joined with.
 - A page plays no sound until the player has touched it or pressed a key on it since it was opened or reloaded, as browsers allow sound only then. The moments still show.
-- A browser that blocks site storage, or cannot save to it, cannot keep the key of a seat. Its player is told so before joining, with what to do about it, and on the waiting list, and can still join and play. Closing or reloading the page then loses the seat, and a Game waits for them on their Turn.
+- A browser that blocks site storage, or cannot save to it, cannot keep the key of a seat. Its player is told so before joining, with what to do about it, and on the waiting list, and can still join and play. Closing or reloading the page then loses the seat, and a Game waits for them on their Turn until the Host removes them.
+- A removed player whose browser has not yet heard of the removal can join again by code. If that Join is lost on the way to the server, the page cannot tell it from a Join sent before the removal, so it does not send it again: it says that they no longer have a place, and they choose Join again (`invite` in `server/sessions.mjs`).
+- A Join that was lost or held up can give a removed player a new seat in the waiting list that they did not ask for again, in two ways:
+  - Three tabs of one browser: tab A's Join is lost. Tab B joins with the same name, gets a new seat and closes, and the Host removes it. Tab C then opens the link, is told of the removal and forgets tab B's key. When tab A connects again, it no longer has a key that was taken away, so it sends its Join again and gets a seat.
+  - A Join by code that has the key of the player's seat is held up on a connection the browser has given up, while the browser gets the seat back on a new connection. The player leaves and the Host removes them. The held-up Join then arrives and gets a new seat, which the server shows as connected until it closes that connection, within about 30 seconds.
+
+  The Host recovers by removing the extra seat once it shows as disconnected. The player can then join again with that name. A tab that has the seat and stays open keeps it, as for any player who joined.
+- A removed player joins again on purpose and that Join is held up on a connection the browser has given up. Their page connects again, is told of the removal and does not send the Join again, so it says that they no longer have a place. When the held-up Join arrives, it gives them a seat after all, which the others see in the waiting list, shown as connected until the server closes that connection, within about 30 seconds. Reloading the page, or joining again in that browser, gets them that seat, with the name of that Join. But if they have joined again under another name before it arrives, the browser keeps only that newer seat, and the held-up Join makes a second seat that no page has. The Host can remove it once it shows as disconnected.
 
 ## Conventions
 
