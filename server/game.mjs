@@ -32,8 +32,11 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
   let holder = null
   // The latest Announcement of this Round: { player, hand, faces }.
   let announcement = null
-  // The Rerolls of the player who Accepted last, in order: { type, count, faces }.
+  // The Rerolls of the player who Accepted last, in order: { type, count, faces, number }.
   let rerolls = []
+  // How many Rerolls this Game has had. Each Reroll gets the next `number`, so that the same
+  // Reroll on a later Turn is told apart from an earlier one.
+  let rerollCount = 0
   // How the last Challenge went, until the next starter rolls.
   let result = null
 
@@ -62,7 +65,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
       return { reason: 'already-thrown', message: 'You can throw each die only once per turn.' }
     }
     for (const die of chosen) Object.assign(die, { face: rollDie(), open: type === 'open', thrown: true })
-    rerolls.push({ type, count: chosen.length, faces: facesOf(chosen) })
+    rerolls.push({ type, count: chosen.length, faces: facesOf(chosen), number: ++rerollCount })
   }
 
   // Each action changes the Game, or returns why it is refused.
@@ -155,7 +158,9 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
         ...(thrown.length && { thrown }),
         ...(openDice.length && { openDice }),
         ...(rerolls.length && {
-          rerolls: rerolls.map(({ type, count, faces }) => ({ type, count, ...((holds || type === 'open') && { faces }) }))
+          rerolls: rerolls.map(({ type, count, faces, number }) => ({
+            type, count, ...((holds || type === 'open') && { faces }), number
+          }))
         }),
         ...(result && { result }),
         ...(phase === 'over' && { winner: winner() })

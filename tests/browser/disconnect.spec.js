@@ -1381,6 +1381,48 @@ test('a player who was away hears of the Reroll of a player called "You", also w
   await expect(readOut(bo)).toHaveText(/^You made a hidden roll of 1 die\. You announced [^.]*\. Anna's turn\.$/)
 })
 
+test('a player who is out and was away for a whole lap hears of a Reroll like the one before it', async ({ browser, baseURL }) => {
+  const { phones: [anna, bo, cleo] } = await startGame(browser, baseURL, [FIVE_ACES, PAIR_OF_TENS, [1], [1]], {
+    counters: 1, names: ['Anna', 'Bo', 'Cleo']
+  })
+  // Bo Announces the five aces Anna rolled, which Cleo can only Challenge and lose.
+  await button(anna, 'Roll the dice').click()
+  await button(anna, 'Announce').click()
+  await button(bo, 'Accept').click()
+  await bo.getByLabel('Hand', { exact: true }).selectOption('Five of a kind')
+  await bo.getByLabel('Face').selectOption('Ace')
+  await button(bo, 'Announce').click()
+  await button(cleo, 'Challenge').click()
+  await expect(cleo.getByText('You are out of the game, but you can keep watching.', { exact: true })).toBeVisible()
+
+  const connection = await controlConnection(cleo)
+  await cleo.reload()
+  await button(anna, 'Roll the dice').click()
+  await button(anna, 'Announce').click()
+  await button(bo, 'Accept').click()
+  await yourDice(bo).nth(0).check()
+  await button(bo, 'Hidden roll').click()
+  await expect(yourDice(bo).nth(0)).toBeDisabled()
+  await button(bo, 'Announce').click()
+  await expect(readOut(cleo)).toHaveText(/^Bo announced [^.]*\. Anna's turn\.$/)
+  await expect(cleo.getByText('Bo made a hidden roll of 1 die.', { exact: true })).toBeVisible()
+  await connection.cut()
+  await expect(cleo.getByText(LOST)).toBeVisible()
+
+  await button(anna, 'Accept').click()
+  await button(anna, 'Announce').click()
+  await button(bo, 'Accept').click()
+  await yourDice(bo).nth(0).check()
+  await button(bo, 'Hidden roll').click()
+  await expect(yourDice(bo).nth(0)).toBeDisabled()
+  await button(bo, 'Announce').click()
+  await expect(turnHeading(anna)).toHaveText('Your turn')
+  connection.restore()
+
+  await expect(readOut(cleo)).toHaveText(/^Bo made a hidden roll of 1 die\. Bo announced [^.]*\. Anna's turn\.$/)
+  await expect(hiddenDice(cleo)).toHaveCount(0)
+})
+
 test('a player who was away when the Game started hears who lost a Counter, who left and who is Host', async ({ browser, baseURL }) => {
   const { anna, bo, cleo, connection } = await startWithoutCleo(browser, baseURL, [PAIR_OF_TENS, FIVE_ACES], 2)
   await button(anna, 'Roll the dice').click()
