@@ -23,17 +23,18 @@ Not included
 - Others join by opening the link, or entering the code on the front page, and typing a name. Anyone with the link or code can join, up to eight players.
 - Everyone who has joined sees the waiting list.
 - The host starts the game once at least two players have joined.
-- Starting locks the player list. Nobody new can join a game in progress.
+- Anyone with the link or code can also join a game in progress, as an observer (see "Joining a game in progress"). The limit of eight players still holds.
 - Play order ("clockwise") is the order players joined, shown on every screen.
 
 ### Disconnecting
 
 - A disconnected player keeps their seat. Reopening the link in the same browser restores it, with the same counters and, on their turn, the same dice.
 - The game waits for them, and others see that they are disconnected.
+- A disconnected player who is not the one the game is waiting for keeps their seat, counters and games won through the round they dropped in and the whole round after it. If they are still away when that second round ends, they are dropped as if the host had removed them. Every device shows a line saying who was dropped and why, and the player sees the reason if they return. There is no timer: when the game is waiting for them, only the host's removal frees it.
 - The host can remove a disconnected player, who is then out of the game. If it was that player's turn, including before they accept, or their announcement was waiting for an answer, the round is cancelled, nobody loses a counter, and the next player starts a new round.
 - If the host disconnects, the next connected player in play order becomes host. A returning host does not get the role back.
 - The host can also remove a disconnected player from the waiting list.
-- A removed player can only come back as a new player, in the waiting list after "Play again".
+- Removing a player, or dropping one as above, also removes their counters and games won, and their line leaves the scoreboard. They can come back only as a new player, as an observer.
 - If a removal leaves only one player with counters, that player wins.
 - A session ends after an hour with nobody connected.
 
@@ -98,6 +99,16 @@ The dice show 9, 10, J, Q, K and A, standing for 1 to 6.
 - The revealed dice and the result stay on every screen until the next round's starter rolls.
 - The challenger starts the next round. If the challenger is now out, the next player in order with counters starts it.
 
+### Joining a game in progress
+
+- A removed or dropped player, or anyone new with the link or code, joins a game in progress as an observer. They see what every player sees and never hidden dice. They are listed as watching on every device.
+- They are seated only when the round in progress is complete, last in play order, from the next round.
+- They get as many counters as the lowest count among players who still have counters, disconnected players included, worked out when they are seated. These counters are new; the pot is unchanged.
+- A player who is out stays out until "Play again".
+- A returning player keeps their old name if it is free; if not they must choose another. Their games won start at zero.
+- Seated players, including those out, and observers together never exceed eight; a ninth person is refused.
+- Someone who joins after the last challenge, before "Play again", goes straight to the waiting list.
+
 ### End of a game
 
 - A player who loses their last counter is out. They can keep watching, seeing only what every player sees. A host who is out stays host.
@@ -114,7 +125,7 @@ Joining and starting
 - [ ] A session can be created, and others can join it both by link and by code.
 - [ ] A name already in use in the session is refused.
 - [ ] Every device shows the same waiting list and play order.
-- [ ] The host cannot start alone. A ninth player cannot join, and nobody can join a game in progress.
+- [ ] The host cannot start alone. A ninth player cannot join.
 - [ ] The counter choice offers 1 to 10 and starts at 3.
 - [ ] The opening roll-off gives the first turn to the highest hand, and a tie for highest is rolled again.
 
@@ -152,6 +163,8 @@ Disconnecting
 - [ ] The host can remove a disconnected player, and the game continues by the rules above.
 - [ ] When the host disconnects, another player can act as host, and keeps the role when the first one returns.
 - [ ] The host can remove a disconnected player from the waiting list.
-- [ ] A removed player cannot rejoin the game in progress, and can join as new after "Play again".
+- [ ] A removed player is an observer on returning, with zero games won, and is seated last when the round is complete, with the lowest count among players who still have counters.
+- [ ] A disconnected player who is not blocking the game is dropped at the end of the round after the one they dropped in, with a line on every device. One who is blocking is dropped only by the host.
+- [ ] Someone joining a game in progress watches until the round is complete and never sees hidden dice; a ninth person is refused.
 - [ ] A removal that leaves one player with counters makes that player the winner.
 - [ ] A session with nobody connected for an hour has ended.

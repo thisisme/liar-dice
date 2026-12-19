@@ -17,7 +17,7 @@ The player who starts each **Game**: the one who created the **Session**, until 
 _Avoid_: Admin, owner
 
 **Round**:
-The run of **Turns** that ends with a **Challenge**, or is cancelled when the **Host** removes a player it depends on.
+The run of **Turns** that ends with a **Challenge**, or is cancelled when the **Host** removes a player it depends on. A player away for a whole **Round** after the one they dropped in is dropped as if removed.
 
 **Turn**:
 One player's go within a **Round**.
@@ -51,3 +51,7 @@ _Avoid_: Chip, life, point
 
 **Pot**:
 Where lost **Counters** go.
+
+**Observer**:
+A player who has joined a **Game** in progress and watches, seeing only what every player sees, until the current **Round** is complete. Then they are seated last in the play order with **Counters**.
+_Avoid_: Spectator, queue
