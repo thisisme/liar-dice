@@ -51,6 +51,11 @@ let opening = nextOpening()
 // The key this page proposes for a seat. The same each time, so that sending a Join again
 // cannot give this player a second seat. A new one once that seat was taken away.
 let proposedKey = newKey()
+// The keys of a Session that the browser keeps after this page was told that it no longer has
+// a place: those whose seats were not taken away for good. Kept here as well, for a browser
+// that cannot keep them. A seat the Host took away in the Game in progress still lets the
+// player watch it and be told why, when they join again with a free name.
+let keysWithoutPlace = { code: null, keys: [] }
 
 function sendForm ({ commit }, form, message, joining = null) {
   commit('sent', { form, joining })
@@ -60,8 +65,9 @@ function sendForm ({ commit }, form, message, joining = null) {
 function sendJoin (store, form, code, name) {
   // Saved before the answer comes, in case it never does. With the keys that were saved
   // before, the server gives a browser that has a seat in the Session that one.
-  const { keys, kept } = addKey(code, proposedKey)
+  const { keys: saved, kept } = addKey(code, proposedKey)
   if (!kept) store.commit('seatsNotKept')
+  const keys = [...new Set([...saved, ...(keysWithoutPlace.code === code ? keysWithoutPlace.keys : [])])]
   sendForm(store, form, { type: 'join', code, name, key: proposedKey, keys, opening }, { code, name, keys })
 }
 
@@ -231,6 +237,7 @@ export default {
             if (refused) return
           }
           if (message.type === 'session') {
+            keysWithoutPlace = { code: null, keys: [] }
             if (state.keys.length !== 1 || message.key !== state.keys[0]) {
               if (!saveKeys(message.session.code, [message.key])) commit('seatsNotKept')
             }
@@ -247,8 +254,13 @@ export default {
             // The keys whose seats were taken away are forgotten, so that joining again on
             // purpose is not taken for that Join if its answer is lost too. The others stay:
             // another tab may have got a seat with one of them while this answer was on its way.
-            dropKeys(joining?.code ?? code(), message.takenAway ?? [])
-            commit('seatless', { code: joining?.code ?? code(), error: NO_LONGER_SEATED })
+            const seatlessIn = joining?.code ?? code()
+            const takenAway = message.takenAway ?? []
+            dropKeys(seatlessIn, takenAway)
+            const before = keysWithoutPlace.code === seatlessIn ? keysWithoutPlace.keys : []
+            const keys = [...new Set([...(joining?.keys ?? state.keys), ...before])]
+            keysWithoutPlace = { code: seatlessIn, keys: keys.filter(key => !takenAway.includes(key)) }
+            commit('seatless', { code: seatlessIn, error: NO_LONGER_SEATED })
           } else if (lostJoin && message.type === 'invited') {
             // The Join gave no seat yet, but may still arrive on the earlier connection. The
             // player would then have a seat without knowing, so ask for it here. As the same

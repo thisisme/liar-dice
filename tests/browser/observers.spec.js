@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test'
-import { openPhone, test } from './phones.js'
+import { controlConnection, openPhone, test } from './phones.js'
 import {
-  button, counters, expectDice, expectEveryScreenGood, hiddenDice, openDice, PAIR_OF_TENS, readOut, revealedDice,
+  button, counters, expectDice, expectEveryScreenGood, hiddenDice, join, openDice, PAIR_OF_TENS, readOut, revealedDice,
   startGame, stopServer, turnHeading, yourDice
 } from './game-table.js'
 
@@ -130,4 +130,40 @@ test('a removed player whose name was taken joins with another, and is told why 
   await expect(again.getByText(WATCHING_REMOVED, { exact: true })).toBeVisible()
   await expect(again.getByText('Watching: BO, Bob (you)', { exact: true })).toBeVisible()
   await expectEveryScreenGood(again)
+})
+
+test('a removed player whose browser keeps nothing and whose name was taken is told why they watch, while the page stays open', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  await anna.getByRole('region', { name: 'Start a new session' }).getByLabel('Your name').fill('Anna')
+  await button(anna, 'Create session').click()
+  const link = await anna.getByLabel('Link to share').inputValue()
+  const bo = await openPhone(browser, 'about:blank')
+  // As Chrome and Firefox do when a player blocks site data: the key of the seat is only in the page.
+  await bo.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get () { throw new DOMException('Blocked', 'SecurityError') } })
+  })
+  const connection = await controlConnection(bo)
+  await join(bo, link, 'Bo')
+  await join(await openPhone(browser), link, 'Cleo')
+  await button(anna, 'Start game').click()
+  await expect(bo.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
+
+  // Bo's phone loses its connection, but the page stays open.
+  await connection.cut()
+  const boOnAnna = counters(anna).filter({ hasText: 'Bo' })
+  await expect(boOnAnna).toContainText('Disconnected')
+  await button(anna, 'Remove Bo').click()
+  await expect(boOnAnna).toContainText('Removed')
+  await joinByCode(await frontPage(browser, link), link, 'BO')
+  await expect(anna.getByText('Watching: BO', { exact: true })).toBeVisible()
+
+  connection.restore()
+  await expect(bo.getByLabel('Your name')).toHaveAccessibleDescription(
+    'You no longer have a place in this session. You can join it again as a new player.')
+  await bo.getByLabel('Your name').fill('Bob')
+  await button(bo, 'Join session').click()
+
+  await expect(bo.getByText(WATCHING_REMOVED, { exact: true })).toBeVisible()
+  await expect(bo.getByText('Watching: BO, Bob (you)', { exact: true })).toBeVisible()
+  await expect(anna.getByText('Watching: BO, Bob', { exact: true })).toBeVisible()
 })
