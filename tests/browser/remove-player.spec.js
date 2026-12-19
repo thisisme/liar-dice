@@ -8,7 +8,7 @@ import {
 test.afterEach(stopServer)
 
 const NO_LONGER = 'You no longer have a place in this session. You can join it again as a new player.'
-const WATCHING_REMOVED = 'The host removed you from this game while you were away, so you are watching it. You can play in the next one.'
+const WATCHING_REMOVED = 'The host removed you while you were away, so you are watching this game. You can play in the next one.'
 
 const waitingList = page => page.getByRole('list', { name: 'Players' }).getByRole('listitem')
 const scores = page => page.getByRole('table', { name: 'Scoreboard' }).getByRole('row')

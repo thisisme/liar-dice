@@ -88,7 +88,7 @@ export default {
     // This device's place in play order, or null for an Observer.
     you: null,
     // For an Observer: { place } among the Observers, and `removed` if the Host removed them
-    // from this Game before. Otherwise null.
+    // since "Play again" (from this Game or the waiting list before it). Otherwise null.
     watching: null,
     // What gets this device its seat back, the latest first. Read once: a key that another
     // tab saves later is for a seat of that tab.

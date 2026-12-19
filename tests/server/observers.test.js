@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, onTestFinished, test } from 'vitest'
 import { accept, announce, challenge, FIVE_ACES, FIVE_NINES, hiddenRoll, openRoll, roll, startGame } from './game-table.js'
+import { startGameServer } from './player-device.js'
 
 const remove = name => ({ type: 'remove', name })
 const playAgain = { type: 'play-again' }
@@ -243,6 +244,99 @@ describe('a removed player', () => {
     cleo.send(join(game.code, 'Cleo', { key: 'c'.repeat(22), keys: [], opening: 1 }))
     const watching = await cleo.next()
     expect(watching.watching).toEqual({ place: 0 })
+  })
+})
+
+// Anna, Bo and Cleo in the waiting list, Anna the Host. Each throw of five dice, the roll-off
+// first, comes from `throws`.
+async function waitingList (throws) {
+  const dice = throws.flat()
+  const server = await startGameServer({ rollDie: () => dice.shift() })
+  onTestFinished(() => server.stop())
+  const devices = [await server.connect()]
+  const { code } = await devices[0].create('Anna')
+  for (const name of ['Bo', 'Cleo']) {
+    const device = await server.connect()
+    await device.join(code, name)
+    await Promise.all(devices.map(other => other.next('session')))
+    devices.push(device)
+  }
+  return { server, code, devices }
+}
+
+describe('a player removed from the waiting list', () => {
+  // The Host removes Cleo from the waiting list and starts the Game with Anna and Bo.
+  async function removeCleoAndStart () {
+    const table = await waitingList([FIVE_ACES, FIVE_NINES])
+    const key = await removeCleo(table)
+    const [anna, bo] = table.devices
+    anna.send({ type: 'start', counters: 1 })
+    await Promise.all([until(anna, ({ session }) => session.game), until(bo, ({ session }) => session.game)])
+    return { ...table, key }
+  }
+
+  test('reopening the link once the Game has started watches it under their name, and is told why', async () => {
+    const { server, code, key } = await removeCleoAndStart()
+    const cleo = await server.connect()
+
+    const watching = await cleo.open(code, key)
+    expect(watching).toMatchObject({ type: 'session', you: null, key, watching: { place: 0, removed: true } })
+    expect(watching.session.observers).toEqual([{ name: 'Cleo' }])
+    expect(names(watching.session)).toEqual(['Anna', 'Bo'])
+  })
+
+  test('joining by code in the same browser once the Game has started watches it, and is told why', async () => {
+    const { server, code, key } = await removeCleoAndStart()
+    const cleo = await server.connect()
+
+    cleo.send(join(code, 'Clea', { key: 'c'.repeat(22), keys: [key], opening: 1 }))
+    expect(await cleo.next()).toMatchObject({ type: 'session', you: null, key, watching: { place: 0, removed: true } })
+  })
+
+  test('is still told in the waiting list that their seat was taken away', async () => {
+    const table = await waitingList([])
+    const key = await removeCleo(table)
+    const cleo = await table.server.connect()
+
+    expect(await cleo.open(table.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [key] })
+  })
+})
+
+describe('a Join held up on a connection the browser gave up', () => {
+  test('gives no place in a later Game once that browser had its seat back, and a Join on purpose still does', async () => {
+    const game = await startGame([FIVE_ACES, FIVE_ACES, FIVE_NINES], { names: ['Anna', 'Bo'], counters: 1 })
+    const [anna] = game.devices
+    // Bo's page sent a Join with the key of his seat, which is held up, and got the seat back
+    // on a new connection. The browser keeps only that key, not the one the Join proposed.
+    const key = game.devices[1].key
+    const bo = await game.server.connect()
+    expect(await bo.open(game.code, key, 5)).toMatchObject({ type: 'session', you: 1 })
+    await anna.next('session')
+    game.devices[1] = bo
+    await game.act(0, roll)
+    await game.act(0, announce('Five of a kind', 6))
+    await game.act(1, challenge)
+    bo.close()
+    await bo.closed()
+    await anna.next('session')
+    // "Play again" leaves Bo out, Cleo joins, and the Host starts another Game.
+    anna.send(playAgain)
+    await until(anna, ({ session }) => !session.game)
+    const cleo = await game.server.connect()
+    await cleo.join(game.code, 'Cleo')
+    await anna.next('session')
+    anna.send({ type: 'start', counters: 1 })
+    await Promise.all([until(anna, ({ session }) => session.game), until(cleo, ({ session }) => session.game)])
+
+    const heldUp = await game.server.connect()
+    heldUp.send(join(game.code, 'Bo', { key: 'h'.repeat(22), keys: [key], opening: 5 }))
+    expect(await heldUp.next()).toEqual({ type: 'invited', removed: true, takenAway: [key] })
+
+    const again = await game.server.connect()
+    again.send(join(game.code, 'Bo', { key: 'j'.repeat(22), keys: [key], opening: 6 }))
+    expect(await again.next()).toMatchObject({ type: 'session', you: null, key: 'j'.repeat(22), watching: { place: 0 } })
+    const { session } = await until(anna, ({ session }) => session.observers)
+    expect(session.observers).toEqual([{ name: 'Bo' }])
   })
 })
 

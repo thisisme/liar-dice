@@ -1,14 +1,14 @@
 import { expect } from '@playwright/test'
 import { controlConnection, openPhone, test } from './phones.js'
 import {
-  button, counters, expectDice, expectEveryScreenGood, hiddenDice, join, openDice, PAIR_OF_TENS, readOut, revealedDice,
+  button, counters, expectDice, expectEveryScreenGood, hiddenDice, join, openDice, openSession, PAIR_OF_TENS, readOut, revealedDice,
   startGame, stopServer, turnHeading, yourDice
 } from './game-table.js'
 
 test.afterEach(stopServer)
 
 const WATCHING = 'You are watching this game. You can play in the next one.'
-const WATCHING_REMOVED = 'The host removed you from this game while you were away, so you are watching it. You can play in the next one.'
+const WATCHING_REMOVED = 'The host removed you while you were away, so you are watching this game. You can play in the next one.'
 
 // A phone that keeps everything it receives, at the front page of the server of `link`.
 async function frontPage (browser, link) {
@@ -167,3 +167,31 @@ test('a removed player whose browser keeps nothing and whose name was taken is t
   await expect(bo.getByText('Watching: BO, Bob (you)', { exact: true })).toBeVisible()
   await expect(anna.getByText('Watching: BO, Bob', { exact: true })).toBeVisible()
 })
+
+for (const [how, comeBack] of [
+  ['reopening the link', (page, link) => page.goto(link)],
+  ['joining by code', async (page, link) => {
+    await page.goto(new URL('/', link).href)
+    await joinByCode(page, link, 'Cleo')
+  }]
+]) {
+  test(`a player removed from the waiting list watches the Game started since, ${how}, and is told why`, async ({ browser, baseURL }) => {
+    const { phones: [anna, bo, cleo], link } = await openSession(browser, baseURL, [], { names: ['Anna', 'Bo', 'Cleo'] })
+    const context = cleo.context()
+    await cleo.close()
+    const cleoOnAnna = anna.getByRole('list', { name: 'Players' }).getByRole('listitem').filter({ hasText: 'Cleo' })
+    await expect(cleoOnAnna).toContainText('Disconnected')
+    await button(anna, 'Remove Cleo').click()
+    await expect(cleoOnAnna).toHaveCount(0)
+    await button(anna, 'Start game').click()
+    for (const page of [anna, bo]) await expect(page.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
+
+    const again = await context.newPage()
+    await comeBack(again, link)
+
+    await expect(again.getByText(WATCHING_REMOVED, { exact: true })).toBeVisible()
+    await expect(again.getByText('Watching: Cleo (you)', { exact: true })).toBeVisible()
+    for (const page of [anna, bo]) await expect(page.getByText('Watching: Cleo', { exact: true })).toBeVisible()
+    await expectEveryScreenGood(again)
+  })
+}

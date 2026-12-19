@@ -122,7 +122,7 @@ export default {
       const { watching } = this.$store.state.session
       if (!watching) return ''
       const why = watching.removed
-        ? 'The host removed you from this game while you were away, so you are watching it.'
+        ? 'The host removed you while you were away, so you are watching this game.'
         : 'You are watching this game.'
       return `${why} You can play in the next one.`
     },
