@@ -19,7 +19,7 @@ Not included
 
 ### Joining and starting
 
-- A player creates a session by typing a name, and gets a link containing a short game code. Names are unique within a session, ignoring case and surrounding spaces.
+- A player creates a session by typing a name, and gets a link containing a short game code. Names are unique within a session, ignoring case and surrounding spaces. The name "You" is refused in any case, as each screen calls its own player that.
 - Others join by opening the link, or entering the code on the front page, and typing a name. Anyone with the link or code can join, up to eight players.
 - Everyone who has joined sees the waiting list.
 - The host starts the game once at least two players have joined.
@@ -123,7 +123,7 @@ Run these against the public address, with at least one iPhone, one Android phon
 Joining and starting
 
 - [ ] A session can be created, and others can join it both by link and by code.
-- [ ] A name already in use in the session is refused.
+- [ ] A name already in use in the session is refused, and so is "You" in any case.
 - [ ] Every device shows the same waiting list and play order.
 - [ ] The host cannot start alone. A ninth player cannot join.
 - [ ] The counter choice offers 1 to 10 and starts at 3.

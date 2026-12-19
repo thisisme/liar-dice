@@ -59,6 +59,9 @@ function sameNameKey (name) {
   return caseFold(name.normalize('NFKC')).normalize('NFKC')
 }
 
+// Each screen calls its own player "You", so no other player may be called that.
+const RESERVED_NAME = sameNameKey('You')
+
 // All Sessions, held in memory only.
 export function createSessions (rollDie = () => randomInt(1, 7)) {
   const sessions = new Map()
@@ -103,6 +106,10 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     }
     if ([...name].length > MAX_NAME_LENGTH) {
       refuse(device, 'name-too-long', `Use a name of ${MAX_NAME_LENGTH} characters or fewer.`)
+      return false
+    }
+    if (sameNameKey(name) === RESERVED_NAME) {
+      refuse(device, 'name-reserved', 'The name You is reserved, as the game calls each player You on their own screen. Choose another name.')
       return false
     }
     return true

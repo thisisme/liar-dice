@@ -6,6 +6,7 @@ const FIELD_FOR_REASON = {
   'name-required': 'name',
   'name-too-long': 'name',
   'name-taken': 'name',
+  'name-reserved': 'name',
   'unknown-session': 'code',
   'invalid-counters': 'counters'
 }

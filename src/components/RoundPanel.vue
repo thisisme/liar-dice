@@ -225,9 +225,9 @@ export default {
     },
     // What happened earlier in the Round that the screen still shows. A player who was away
     // may have missed it, and one who reloads has it read out again. `event` tells
-    // whether it is news: for the Announcement with the player's place, as a name can be
-    // "You". A Reroll has its number in the Game, as the same player can make the same
-    // Reroll again on a later Turn, and its hidden dice go and come back with the connection.
+    // whether it is news: for the Announcement with the player's place. A Reroll has its
+    // number in the Game, as the same player can make the same Reroll again on a later
+    // Turn, and its hidden dice go and come back with the connection.
     earlier () {
       const { rerolls = [] } = this.game
       const announced = this.game.announcement ? this.announcementText : ''

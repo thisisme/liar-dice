@@ -126,6 +126,27 @@ describe('refusals', () => {
     expect(await other.next('error')).toMatchObject({ reason: 'name-taken' })
   })
 
+  test.each(['You', 'you', ' YOU ', 'yOu', 'ＹＯＵ'])('the name %j is reserved, when creating and when joining', async name => {
+    const anna = await server.connect()
+    const { code } = await anna.create('Anna')
+    const other = await server.connect()
+
+    other.send({ type: 'create', name })
+    const createError = await other.next('error')
+    other.send({ type: 'join', code, name })
+    const joinError = await other.next('error')
+
+    const expected = {
+      type: 'error',
+      reason: 'name-reserved',
+      message: 'The name You is reserved, as the game calls each player You on their own screen. Choose another name.'
+    }
+    expect(createError).toEqual(expected)
+    expect(joinError).toEqual(expected)
+    other.send({ type: 'join', code, name: 'You Two' })
+    expect((await other.next('session')).session.players.map(player => player.name)).toEqual(['Anna', 'You Two'])
+  })
+
   test('a ninth player is refused', async () => {
     const host = await server.connect()
     const { code } = await host.create('Player 1')
