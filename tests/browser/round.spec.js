@@ -165,7 +165,7 @@ test('a player Rerolls openly and hidden, and an open die stays face up on the n
   // Everything so far that could tell Anna about the Hidden roll.
   const told = anna.received.flatMap(({ session }) => session?.game?.rerolls ?? []).filter(({ type }) => type === 'hidden')
   expect(told).not.toHaveLength(0)
-  for (const reroll of told) expect(reroll).toEqual({ type: 'hidden', count: 2 })
+  for (const reroll of told) expect(reroll).toEqual({ type: 'hidden', count: 2, number: 2 })
 
   await button(anna, 'Accept').click()
   await expectDice(yourDice(anna), ['Die 1: Nine', 'Die 2: Queen Face up', 'Die 3: King', 'Die 4: Ace', 'Die 5: Ace'])

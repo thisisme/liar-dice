@@ -217,17 +217,15 @@ export default {
     },
     // What happened earlier in the Round that the screen still shows. A player who was away
     // may have missed it, and one who reloads has it read out again. `event` tells
-    // whether it is news: with the player's place, as a name can be "You", and without
-    // hidden dice, as those go and come back with the connection.
+    // whether it is news: for the Announcement with the player's place, as a name can be
+    // "You". A Reroll has its number in the Game, as the same player can make the same
+    // Reroll again on a later Turn, and its hidden dice go and come back with the connection.
     earlier () {
       const { rerolls = [] } = this.game
       const announced = this.game.announcement ? this.announcementText : ''
       return [
         { text: announced, event: announced && `${this.game.announcement.player} ${announced}` },
-        ...rerolls.map(reroll => ({
-          text: this.rerollText(reroll),
-          event: `${this.roller} ${this.rerollText(reroll.type === 'open' ? reroll : { ...reroll, faces: undefined })}`
-        }))
+        ...rerolls.map(reroll => ({ text: this.rerollText(reroll), event: `reroll ${reroll.number}` }))
       ]
     },
     // All that is read out when it changes. Any of it can change at once, for a player who

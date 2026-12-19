@@ -306,7 +306,7 @@ test('an Open roll throws one die again and shows the result to everyone', async
       rollOff: view.game.rollOff,
       announcement: { player: 0, hand: 'One pair', faces: [1] },
       openDice: [5],
-      rerolls: [{ type: 'open', count: 1, faces: [5] }]
+      rerolls: [{ type: 'open', count: 1, faces: [5], number: 1 }]
     })
   }
 })
@@ -328,7 +328,7 @@ test('a Hidden roll throws the chosen dice at once, and the others learn only ho
       phase: 'announce',
       rollOff: view.game.rollOff,
       announcement: { player: 0, hand: 'One pair', faces: [1] },
-      rerolls: [{ type: 'hidden', count: 2 }]
+      rerolls: [{ type: 'hidden', count: 2, number: 1 }]
     })
   }
 })
@@ -440,6 +440,25 @@ test('which of two equal dice is face up does not tell the next player which one
 
   expect(view).toMatchObject({ dice: [1, 1, 3, 4, 5], openDice: [1] })
   expect(await viewAfter(1, 0)).toEqual(view)
+})
+
+test('each Reroll has a number of its own in the Game, so the same Reroll on a later Turn is told apart', async () => {
+  const { act } = await startGame([[1, 2, 3, 4, 5], [6, 6, 6, 6]], { names: ['Anna', 'Bo'] })
+  await act(0, roll)
+  await act(0, announce('One pair', 1))
+  await act(1, accept)
+  await act(1, openRoll(0))
+  const [first] = await act(1, hiddenRoll(1))
+  expect(first.game.rerolls).toEqual([{ type: 'open', count: 1, faces: [6], number: 1 }, { type: 'hidden', count: 1, number: 2 }])
+  await act(1, announce('One pair', 2))
+  await act(0, accept)
+  await act(0, announce('One pair', 3))
+  await act(1, accept)
+
+  const [anna, bo] = await act(1, hiddenRoll(1))
+
+  expect(anna.game.rerolls).toEqual([{ type: 'hidden', count: 1, number: 3 }])
+  expect(bo.game.rerolls).toEqual([{ type: 'hidden', count: 1, faces: [6], number: 3 }])
 })
 
 test('Rerolling nothing is allowed', async () => {
