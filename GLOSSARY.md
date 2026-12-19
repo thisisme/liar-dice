@@ -26,8 +26,12 @@ One player's go within a **Round**.
 The poker dice ranking that the five dice actually show.
 
 **Announcement**:
-The **Hand**, with its faces, that a player claims the dice show, which may be a lie. Within a **Round**, each one must rank higher than the one before.
+The **Hand**, with its faces and any **Kickers** named, that a player claims the dice show, which may be a lie. Within a **Round**, each one must rank higher than the one before.
 _Avoid_: Bid, declaration
+
+**Kicker**:
+A leftover die: one of the dice that is not part of the **Hand**. Within a Hand type, Kickers rank after the Hand's faces, highest first. An **Announcement** may name them; each one it does not name counts as a nine.
+_Avoid_: Side die
 
 **Accept**:
 To take the hidden dice from the previous player without a **Challenge**.

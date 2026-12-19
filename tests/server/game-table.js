@@ -49,6 +49,8 @@ export async function startGame (throws, { names = ['Anna', 'Bo', 'Cleo'], count
 }
 
 export const announce = (hand, ...faces) => ({ type: 'announce', hand, faces })
+// The same Announcement, naming these leftover dice (Kickers) too, highest first.
+export const withKickers = (announcement, ...kickers) => ({ ...announcement, kickers })
 export const roll = { type: 'roll' }
 export const accept = { type: 'accept' }
 export const challenge = { type: 'challenge' }

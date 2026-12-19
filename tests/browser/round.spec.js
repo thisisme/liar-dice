@@ -47,12 +47,14 @@ test('two players play a Round and the challenger starts the next one', async ({
   await expect(readOut(anna)).toHaveText('Bo accepted and is choosing a higher hand to announce.')
   await expectEveryScreenGood(anna, bo)
 
-  // Only what ranks above kings and tens is offered.
+  // Only what ranks above kings and tens is offered: kings and tens again only with a
+  // leftover die named.
   await expect(bo.getByLabel('Hand', { exact: true }).getByRole('option')).toHaveText([
     'Two pair', 'Three of a kind', 'Low straight', 'High straight', 'Full house', 'Four of a kind', 'Five of a kind'
   ])
   await expect(bo.getByLabel('Higher pair').getByRole('option')).toHaveText(['King', 'Ace'])
-  await expect(bo.getByLabel('Lower pair').getByRole('option')).toHaveText(['Jack', 'Queen'])
+  await expect(bo.getByLabel('Lower pair').getByRole('option')).toHaveText(['Ten', 'Jack', 'Queen'])
+  await expect(bo.getByLabel('Leftover die', { exact: true }).getByRole('option')).toHaveText(['Jack', 'Queen', 'Ace'])
   await bo.getByLabel('Hand', { exact: true }).selectOption('Full house')
   await bo.getByLabel('Three of a kind').selectOption('Jack')
   await bo.getByLabel('Pair', { exact: true }).selectOption('Nine')
@@ -99,17 +101,24 @@ test('a Round can be played with the keyboard alone', async ({ browser, baseURL 
   await expect(anna.getByLabel('Face')).toBeFocused()
   await anna.keyboard.press('ArrowDown')
   await anna.keyboard.press('Tab')
+  await expect(anna.getByLabel('Leftover die', { exact: true })).toBeFocused()
+  await anna.keyboard.press('ArrowDown')
+  await anna.keyboard.press('ArrowDown')
+  await anna.keyboard.press('Tab')
+  await expect(anna.getByLabel('Second leftover die')).toBeFocused()
+  await anna.keyboard.press('ArrowDown')
+  await anna.keyboard.press('Tab')
   await expect(button(anna, 'Announce')).toBeFocused()
   await anna.keyboard.press('Enter')
 
-  await expect(bo.getByText('Anna announced One pair, Tens.', { exact: true })).toBeVisible()
+  await expect(bo.getByText('Anna announced One pair, Tens, with Queen and Jack.', { exact: true })).toBeVisible()
   await bo.keyboard.press('Tab')
   await expect(button(bo, 'Accept')).toBeFocused()
   await bo.keyboard.press('Tab')
   await expect(button(bo, 'Challenge')).toBeFocused()
   await bo.keyboard.press('Enter')
 
-  await expect(bo.getByText('The dice show One pair, Tens, which is not lower.', { exact: true })).toBeVisible()
+  await expect(bo.getByText('The dice show One pair, Tens, with Ace, King and Jack, which is not lower.', { exact: true })).toBeVisible()
   await expect(bo.getByText('Bo puts a counter in the pot.', { exact: true })).toBeVisible()
   await expect(turnHeading(bo)).toBeFocused()
   await bo.keyboard.press('Tab')
@@ -261,6 +270,38 @@ test('changing one face keeps the other if it is still allowed, and Announces wh
   await expect(lower).toHaveText('Nine')
   await button(anna, 'Announce').click()
   await expect(bo.getByText('Anna announced Two pair, Jacks and Nines.', { exact: true })).toBeVisible()
+})
+
+test('a player can name the leftover dice of an Announcement one by one, and only higher ones are offered', async ({ browser, baseURL }) => {
+  const { anna, bo } = await startGame(browser, baseURL, [[2, 5, 2, 1, 2]])
+  await button(anna, 'Roll the dice').click()
+  await anna.getByLabel('Hand', { exact: true }).selectOption('Three of a kind')
+  await anna.getByLabel('Face').selectOption('Ten')
+  await expect(anna.getByLabel('Second leftover die')).toHaveCount(0)
+  await expect(anna.getByLabel('Leftover die', { exact: true }).getByRole('option'))
+    .toHaveText(['None', 'Jack', 'Queen', 'King', 'Ace'])
+  await anna.getByLabel('Leftover die', { exact: true }).selectOption('Queen')
+  await expect(anna.getByLabel('Second leftover die').getByRole('option')).toHaveText(['None', 'Jack'])
+  await anna.getByLabel('Second leftover die').selectOption('Jack')
+  await expectEveryScreenGood(anna)
+  await button(anna, 'Announce').click()
+
+  await expect(bo.getByText('Anna announced Three of a kind, Tens, with Queen and Jack.', { exact: true })).toBeVisible()
+  await expect(readOut(bo)).toHaveText('Anna announced Three of a kind, Tens, with Queen and Jack. Your turn. Accept or challenge.')
+  await button(bo, 'Accept').click()
+  await expect(bo.getByLabel('Hand', { exact: true }).locator('option:checked')).toHaveText('Three of a kind')
+  await expect(bo.getByLabel('Face').getByRole('option')).toHaveText(['Ten', 'Jack', 'Queen', 'King', 'Ace'])
+  await expect(bo.getByLabel('Leftover die', { exact: true }).getByRole('option')).toHaveText(['King', 'Ace'])
+  await expect(bo.getByLabel('Second leftover die').getByRole('option')).toHaveText(['None', 'Jack', 'Queen'])
+  await button(bo, 'Announce').click()
+
+  await expect(anna.getByText('Bo announced Three of a kind, Tens, with King.', { exact: true })).toBeVisible()
+  await button(anna, 'Challenge').click()
+  for (const page of [anna, bo]) {
+    await expect(page.getByText('The dice show Three of a kind, Tens, with King and Nine, which is not lower.', { exact: true })).toBeVisible()
+  }
+  await expect(readOut(bo)).toHaveText('Anna challenged Bo, who announced Three of a kind, Tens, with King. ' +
+    "The dice show Three of a kind, Tens, with King and Nine, which is not lower. Anna puts a counter in the pot. Anna's turn.")
 })
 
 test('after five aces only a Challenge is offered', async ({ browser, baseURL }) => {

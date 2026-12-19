@@ -5,7 +5,14 @@ export function describeDice (dice) {
   return dice.map(face => FACE_NAMES[face]).join(', ')
 }
 
-export function describeHand ({ hand, faces }) {
+// A Hand with the Kickers it names, if any: "Three of a kind, Tens, with King and Nine".
+export function describeHand ({ hand, faces, kickers = [] }) {
+  const named = kickers.map(face => FACE_NAMES[face])
+  const others = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : named[0]
+  return others ? `${describeFaces(hand, faces)}, with ${others}` : describeFaces(hand, faces)
+}
+
+function describeFaces (hand, faces) {
   const [first, second] = faces.map(face => FACE_NAMES[face])
   switch (hand) {
     case 'Low straight':

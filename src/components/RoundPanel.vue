@@ -59,7 +59,7 @@
       <AnnounceForm
         v-if="yourTurn"
         :previous="game.announcement"
-        @announce="({ hand, faces }) => play({ type: 'announce', hand, faces })"
+        @announce="({ hand, faces, kickers }) => play({ type: 'announce', hand, faces, kickers })"
       />
       <!-- Says what the cup or die showed: no moment is only a picture or a sound -->
       <p v-else>{{ turnName }} {{ game.announcement ? 'accepted and is choosing a higher' : 'rolled the dice and is choosing a' }} hand to announce.</p>
@@ -171,10 +171,14 @@ export default {
       const { challenger, announcement } = this.game.result
       return `${this.nameOf(challenger)} challenged ${this.nameOf(announcement.player)}, who announced ${describeHand(announcement)}.`
     },
+    // Names the leftover dice of the Hand only when they decide the Challenge: when the
+    // Hand and its faces are the ones announced.
     shownText () {
       const { result } = this.game
-      const lower = compareHands(result, result.announcement) < 0
-      return `The dice show ${describeHand(result)}, which is ${lower ? 'lower' : 'not lower'}.`
+      const { hand, faces, kickers, announcement } = result
+      const lower = compareHands(result, announcement) < 0
+      const decides = hand === announcement.hand && faces.every((face, index) => face === announcement.faces[index])
+      return `The dice show ${describeHand({ hand, faces, kickers: decides ? kickers : [] })}, which is ${lower ? 'lower' : 'not lower'}.`
     },
     lossText () {
       return `${this.nameOf(this.game.result.loser)} puts a counter in the pot.`
