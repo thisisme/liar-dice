@@ -90,7 +90,7 @@ test('a whole Game can be played with the keyboard alone, and every screen on th
 
   await tabTo(bo, yourDice(bo).nth(1))
   await bo.keyboard.press('Space')
-  await bo.keyboard.press('Tab')
+  await tabTo(bo, yourDice(bo).nth(2))
   await bo.keyboard.press('Space')
   await expect(yourDice(bo).nth(2)).toBeChecked()
   await tabTo(bo, button(bo, 'Hidden roll'))
