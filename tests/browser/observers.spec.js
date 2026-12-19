@@ -105,3 +105,29 @@ test('a removed player who joins by code again in the same browser watches, and 
     await expect(readOut(page)).toHaveText('Bo is disconnected.')
   }
 })
+
+test('a removed player whose name was taken joins with another, and is told why they watch', async ({ browser, baseURL }) => {
+  const { anna, phones: [, bo], link } = await startGame(browser, baseURL, [], { names: ['Anna', 'Bo', 'Cleo'] })
+  const context = bo.context()
+  await bo.close()
+  await expect(counters(anna).nth(1)).toContainText('Disconnected')
+  await button(anna, 'Remove Bo').click()
+  await expect(counters(anna).nth(1)).toContainText('Removed')
+  const newcomer = await frontPage(browser, link)
+  await joinByCode(newcomer, link, 'BO')
+  await expect(anna.getByText('Watching: BO', { exact: true })).toBeVisible()
+
+  const again = await context.newPage()
+  await again.goto(link)
+  await expect(again.getByLabel('Your name')).toHaveAccessibleDescription(
+    'You no longer have a place in this session. You can join it again as a new player.')
+  await again.getByLabel('Your name').fill('Bo')
+  await button(again, 'Join session').click()
+  await expect(again.getByLabel('Your name')).toHaveAccessibleDescription(/already called BO/)
+  await again.getByLabel('Your name').fill('Bob')
+  await button(again, 'Join session').click()
+
+  await expect(again.getByText(WATCHING_REMOVED, { exact: true })).toBeVisible()
+  await expect(again.getByText('Watching: BO, Bob (you)', { exact: true })).toBeVisible()
+  await expectEveryScreenGood(again)
+})

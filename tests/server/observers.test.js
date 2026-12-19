@@ -169,11 +169,47 @@ describe('a removed player', () => {
 
     cleo.send(join(game.code, 'Clea', { key: 'c'.repeat(22), keys: [key], opening: 1 }))
     const watching = await cleo.next()
-    expect(watching).toMatchObject({ type: 'session', you: null, key: 'c'.repeat(22), watching: { place: 0, removed: true } })
+    expect(watching).toMatchObject({ type: 'session', you: null, key, watching: { place: 0, removed: true } })
     expect(watching.session.observers).toEqual([{ name: 'Clea' }])
   })
 
-  test('whose name a newcomer has taken since is asked to join with another', async () => {
+  test('a held-up Join that makes them an Observer leaves them the key the browser kept', async () => {
+    const game = await startGame([FIVE_ACES], { counters: 1 })
+    // Cleo's browser got her seat back with its key, so it no longer has the one it proposed
+    // with a Join that is still on its way.
+    const key = await removeCleo(game)
+    const heldUp = await game.server.connect()
+    heldUp.send(join(game.code, 'Cleo', { key: 'h'.repeat(22), keys: [key], opening: 1 }))
+    expect((await heldUp.next()).key).toBe(key)
+    heldUp.close()
+    await heldUp.closed()
+
+    const cleo = await game.server.connect()
+    expect(await cleo.open(game.code, key, 2)).toMatchObject({ type: 'session', you: null, watching: { place: 0, removed: true } })
+  })
+
+  test('a device with a seat does not also watch by opening with a removed key', async () => {
+    const game = await startGame([FIVE_ACES], { counters: 1 })
+    const key = await removeCleo(game)
+    const [anna] = game.devices
+    anna.send({ type: 'open', code: game.code, keys: [key], opening: 99 })
+    expect(await anna.next()).toMatchObject({ type: 'error', reason: 'already-joined' })
+
+    // The removed player can still come back.
+    const cleo = await game.server.connect()
+    expect(await cleo.open(game.code, key)).toMatchObject({ watching: { place: 0, removed: true } })
+  })
+
+  test('a device with a seat in another Session does not watch by opening with a removed key', async () => {
+    const game = await startGame([FIVE_ACES], { counters: 1 })
+    const key = await removeCleo(game)
+    const elsewhere = await game.server.connect()
+    await elsewhere.create('Edith')
+    elsewhere.send({ type: 'open', code: game.code, keys: [key], opening: 99 })
+    expect(await elsewhere.next()).toMatchObject({ type: 'error', reason: 'already-joined' })
+  })
+
+  test('whose name a newcomer has taken since joins with another, and is told why', async () => {
     const game = await startGame([FIVE_ACES], { counters: 1 })
     const key = await removeCleo(game)
     const newcomer = await game.server.connect()
@@ -181,9 +217,14 @@ describe('a removed player', () => {
     expect((await newcomer.next()).session.observers).toEqual([{ name: 'CLEO' }])
 
     const cleo = await game.server.connect()
-    expect(await cleo.open(game.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [key] })
-    cleo.send(join(game.code, 'Cleo', { key: 'c'.repeat(22), keys: [], opening: 1 }))
+    // The browser keeps the key, which can still get it a place to watch.
+    expect(await cleo.open(game.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [] })
+    cleo.send(join(game.code, 'Cleo', { key: 'c'.repeat(22), keys: [key], opening: 1 }))
     expect(await cleo.next()).toMatchObject({ type: 'error', reason: 'name-taken' })
+    cleo.send(join(game.code, 'Clea', { key: 'c'.repeat(22), keys: [key], opening: 1 }))
+    const watching = await cleo.next()
+    expect(watching).toMatchObject({ type: 'session', you: null, watching: { place: 1, removed: true } })
+    expect(watching.session.observers).toEqual([{ name: 'CLEO' }, { name: 'Clea' }])
   })
 
   test('removed before "Play again" is no longer told why in the next Game', async () => {
