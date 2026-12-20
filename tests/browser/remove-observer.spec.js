@@ -55,6 +55,31 @@ test('the Host removes someone who watches, who is told why and can join again a
   await expect(cleo.getByLabel('Your name')).toHaveAccessibleDescription(REMOVED_FROM_WATCHING)
 })
 
+test('someone removed from watching while away, who joins again by code, watches as someone new and is told why', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [])
+  const cleo = await watch(browser, link, 'Cleo')
+  const context = cleo.context()
+  await cleo.close()
+  await expect(anna.getByText('Watching: Cleo (disconnected)', { exact: true })).toBeVisible()
+  await button(anna, 'Remove Cleo from watching').click()
+  await expect(anna.getByText(/^Watching: /)).toHaveCount(0)
+
+  // The front page of that browser has not heard of it.
+  const front = await context.newPage()
+  await front.goto(new URL('/', link).href)
+  const form = front.getByRole('region', { name: 'Join a session' })
+  await form.getByLabel('Session code').fill(new URL(link).searchParams.get('code'))
+  await form.getByLabel('Your name').fill('Cleo')
+  await button(form, 'Join session').click()
+  const why = 'The host removed you from watching this game while you were away. You are watching it again as someone new.'
+  await expect(front.getByText(`${why} You join it, last in play order, when the round in progress is complete.`, { exact: true })).toBeVisible()
+  for (const page of [anna, bo]) {
+    await expect(page.getByText('Watching: Cleo', { exact: true })).toBeVisible()
+    await expect(page.getByText(why)).toHaveCount(0)
+  }
+  await expectEveryScreenGood(front)
+})
+
 test('someone who watches with a long name, away or not, can be removed on a screen 320 CSS pixels wide', async ({ browser, baseURL }) => {
   const narrow = { viewport: { width: 320, height: 640 } }
   const { anna, bo, link } = await startGame(browser, baseURL, [], { ...narrow })

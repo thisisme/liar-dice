@@ -43,13 +43,18 @@ function newObserver (name, device, { key = newKey(), opening }, request, wasRem
   return { ...newPlayer(name, device, { key, opening }, request), wasRemoved, wasDropped }
 }
 
-// Why someone was removed since "Play again", as their device is told.
-const removalOf = ({ wasRemoved, wasDropped }) => wasRemoved ? { removed: true, ...(wasDropped && { dropped: true }) } : {}
+// Why someone was removed since "Play again", as their device is told. `wasUnwatched` if the
+// Host removed them from watching while they were away, and they joined again before their
+// browser heard of it.
+const removalOf = ({ wasRemoved, wasDropped, wasUnwatched }) => wasRemoved
+  ? { removed: true, ...(wasDropped && { dropped: true }) }
+  : wasUnwatched ? { unwatched: true } : {}
 
 // Forgets why someone was removed: that no longer holds.
 function forgetRemoval (person) {
   delete person.wasRemoved
   delete person.wasDropped
+  delete person.wasUnwatched
 }
 
 function hasOnly (message, fields) {
@@ -350,7 +355,10 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     }
     if (!placeFor(device, session, name)) return
     retireRemovals(session, allKeys)
-    sitDown(device, session, newObserver(name, device, message, request))
+    // A browser that was told the Host removed it from watching keeps that key apart, among
+    // its `removedKeys`. One that still has it among the keys of seats was never told.
+    const unwatched = keys.some(key => session.unwatched.has(key))
+    sitDown(device, session, { ...newObserver(name, device, message, request), ...(unwatched && { wasUnwatched: true }) })
   }
 
   // Someone watches the Game in progress from this device, or else joins the waiting list,

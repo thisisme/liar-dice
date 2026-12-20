@@ -61,6 +61,8 @@ describe('the Host removes an Observer', () => {
     const again = await dilan.next()
     expect(again).toMatchObject({ type: 'session', you: null, key: 'd'.repeat(22), watching: { place: 1 } })
     expect(again.watching.removed).toBeUndefined()
+    // That page was told why already.
+    expect(again.watching.unwatched).toBeUndefined()
     expect(observerNames(again)).toEqual(['Ebba', 'Dilan'])
   })
 
@@ -82,11 +84,37 @@ describe('the Host removes an Observer', () => {
     const again = await page.next()
     expect(again).toMatchObject({ type: 'session', you: null, watching: { place: 0 } })
     expect(again.watching.removed).toBeUndefined()
+    expect(again.watching.unwatched).toBeUndefined()
     await Promise.all(game.devices.map(phone => phone.next('session')))
 
     const [view] = await hostRemoves(game, 'Dino')
     expect(observerNames(view)).toEqual([])
     expect(await page.next()).toEqual({ type: 'invited', removed: true, takenAway: ['e'.repeat(22)], watched: true })
+  })
+
+  test('one who was away and joins again by code before hearing of it watches as someone new, and is told why', async () => {
+    const game = await startGame([])
+    const { device: dilan, watching: { key } } = await watch(game, 'Dilan')
+    dilan.close()
+    await dilan.closed()
+    await Promise.all(game.devices.map(phone => phone.next('session')))
+    await hostRemoves(game, 'Dilan')
+
+    // The front page of that browser knows nothing of the removal: the key is among its keys.
+    const page = await game.server.connect()
+    page.send(join(game.code, 'Dino', { key: 'f'.repeat(22), keys: [key], opening: 1e9 }))
+    const [again, view] = await Promise.all([page.next(), game.devices[0].next('session')])
+    expect(again).toMatchObject({ type: 'session', you: null, key: 'f'.repeat(22), watching: { place: 0, unwatched: true } })
+    expect(again.watching.removed).toBeUndefined()
+    expect(observerNames(view)).toEqual(['Dino'])
+    // Other devices are not told why.
+    expect(JSON.stringify(view)).not.toContain('unwatched')
+
+    // Reloading keeps the reason, as for any Observer told why they watch.
+    page.close()
+    await page.closed()
+    const reopened = await game.server.connect()
+    expect(await reopened.open(game.code, 'f'.repeat(22), 1e9 + 1)).toMatchObject({ watching: { place: 0, unwatched: true } })
   })
 
   test('a removed player who watches can be removed, and then no longer watches by reopening the link', async () => {

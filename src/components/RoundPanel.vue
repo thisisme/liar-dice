@@ -129,7 +129,11 @@ export default {
       if (!watching) return ''
       const why = watching.dropped
         ? `${DROPPED_YOU}, so you are watching it.`
-        : watching.removed ? 'The host removed you while you were away, so you are watching this game.' : 'You are watching this game.'
+        : watching.removed
+          ? 'The host removed you while you were away, so you are watching this game.'
+          : watching.unwatched
+            ? 'The host removed you from watching this game while you were away. You are watching it again as someone new.'
+            : 'You are watching this game.'
       return `${why} You join it, last in play order, when the round in progress is complete.`
     },
     // For a player who joined once the Game was over: that they are in the next one, and
