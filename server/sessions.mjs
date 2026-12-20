@@ -10,6 +10,9 @@ const MAX_PEOPLE = 8
 const MAX_NAME_LENGTH = 20
 // How long a Session lasts with nobody connected.
 const ABANDONED_AFTER = 60 * 60 * 1000
+// A player who is away when this many Rounds are complete, counting the one in which they
+// went, is dropped from the Game: the Round they went away in and the whole Round after it.
+const AWAY_ROUNDS = 2
 
 // What a seated device can send during a Game, with the fields each message has.
 const GAME_MESSAGES = {
@@ -34,9 +37,19 @@ function newPlayer (name, device, { key = newKey(), opening }, request) {
 }
 
 // Someone who joins: they watch a Game in progress, as a player who is out does, and have a
-// key in the same way. `wasRemoved` if the Host removed them since "Play again".
-function newObserver (name, device, { key = newKey(), opening }, request, wasRemoved = false) {
-  return { ...newPlayer(name, device, { key, opening }, request), wasRemoved }
+// key in the same way. `wasRemoved` if the Host removed them since "Play again", and
+// `wasDropped` too if they were dropped for being away.
+function newObserver (name, device, { key = newKey(), opening }, request, wasRemoved = false, wasDropped = false) {
+  return { ...newPlayer(name, device, { key, opening }, request), wasRemoved, wasDropped }
+}
+
+// Why someone was removed since "Play again", as their device is told.
+const removalOf = ({ wasRemoved, wasDropped }) => wasRemoved ? { removed: true, ...(wasDropped && { dropped: true }) } : {}
+
+// Forgets why someone was removed: that no longer holds.
+function forgetRemoval (person) {
+  delete person.wasRemoved
+  delete person.wasDropped
 }
 
 function hasOnly (message, fields) {
@@ -113,7 +126,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
         name: player.name,
         host: player === session.host,
         gamesWon: player.gamesWon,
-        ...(player.removed ? { removed: true } : !player.device.connected && { disconnected: true }),
+        ...(player.removed ? { removed: true, ...(player.dropped && { dropped: true }) } : !player.device.connected && { disconnected: true }),
         ...inGame(session.game, index)
       })),
       ...(session.observers.length && {
@@ -220,9 +233,9 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     const { device, key } = person
     const you = session.players.indexOf(person)
     if (you !== -1) {
-      return device.send({ type: 'session', session: viewFor(session, you), you, key, ...(person.wasRemoved && { removed: true }) })
+      return device.send({ type: 'session', session: viewFor(session, you), you, key, ...removalOf(person) })
     }
-    const watching = { place: session.observers.indexOf(person), ...(person.wasRemoved && { removed: true }) }
+    const watching = { place: session.observers.indexOf(person), ...removalOf(person) }
     device.send({ type: 'session', session: viewFor(session, null), you: null, watching, key })
   }
 
@@ -242,8 +255,27 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     return inOrder.find(player => player.device.connected) ?? host
   }
 
+  // Notes in which Round each player of a Game in progress went away, until they are back.
+  function noteWhoIsAway (session) {
+    for (const player of session.players) {
+      if (inPlay(session) && !player.removed && !player.device.connected) {
+        player.awayFrom ??= session.game.round()
+      } else {
+        delete player.awayFrom
+      }
+    }
+  }
+
+  // The players who have been away for too long, by place, when a Round is complete.
+  function awayTooLong ({ players, game }) {
+    return players.flatMap((player, place) =>
+      player.awayFrom !== undefined && game.round() - player.awayFrom >= AWAY_ROUNDS ? [place] : []
+    )
+  }
+
   // After every change to the Session or to who is connected.
   function update (session) {
+    noteWhoIsAway(session)
     session.host = passOnHost(session)
     clearTimeout(session.ending)
     const connected = everyone(session).filter(person => person.device.connected)
@@ -262,8 +294,10 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     const player = newPlayer(name, device, { opening: message.opening }, request)
     // `oldKeys` are the keys of seats taken away for good, each with the number of the page
     // that last had it. `removals` are the names of the players the Host removed since
-    // "Play again", in the waiting list or the Game, by the key of the seat each had.
-    const session = { code: newCode(), players: [player], observers: [], host: player, oldKeys: new Map(), removals: new Map() }
+    // "Play again", in the waiting list or the Game, by the key of the seat each had. `drops`
+    // are the keys of those the Game dropped for being away since then: what a removal says
+    // is read from it only for a key in `removals`.
+    const session = { code: newCode(), players: [player], observers: [], host: player, oldKeys: new Map(), removals: new Map(), drops: new Set() }
     sessions.set(session.code, session)
     seated.set(device, session)
     update(session)
@@ -323,8 +357,10 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   // other, as when it got that seat back on another connection while a Join of it was held
   // up. It keeps that key, among its `removedKeys`, until it has a place again.
   function watchAfterRemoval (device, session, name, key, opening, request) {
+    const dropped = session.drops.has(key)
     session.oldKeys.delete(key)
-    sitDown(device, session, newObserver(name, device, { key, opening }, request, true))
+    session.drops.delete(key)
+    sitDown(device, session, newObserver(name, device, { key, opening }, request, true, dropped))
   }
 
   // A device opens the link of a Session: back to its seat, or else free to join.
@@ -401,7 +437,9 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
       counters,
       rollDie,
       newcomers: () => session.observers.length,
-      seat: seats => seatObservers(session, seats)
+      seat: seats => seatObservers(session, seats),
+      absent: () => awayTooLong(session),
+      drop: places => places.forEach(place => takeAway(session, session.players[place], true))
     })
     update(session)
   }
@@ -411,7 +449,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   // that of a removed player: last in play order either way.
   function seatObservers (session, seats) {
     session.observers.forEach((observer, index) => {
-      delete observer.wasRemoved
+      forgetRemoval(observer)
       session.players[seats[index]] = observer
     })
     session.observers = []
@@ -420,7 +458,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   // Once the Game is over, every Observer is a player of the next one, last in the waiting
   // list in the order they came, with no Games won.
   function joinNextGame (session) {
-    for (const observer of session.observers) delete observer.wasRemoved
+    for (const observer of session.observers) forgetRemoval(observer)
     session.players.push(...session.observers)
     session.observers = []
   }
@@ -460,14 +498,24 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (session.game) {
       const refusal = session.game.remove(place)
       if (refusal) return refuse(device, refusal.reason, refusal.message)
-      player.removed = true
+      takeAway(session, player)
       countWin(session)
     } else {
       session.players.splice(place, 1)
+      session.removals.set(player.key, player.name)
+      endSeat(session, player)
     }
-    session.removals.set(player.key, player.name)
-    endSeat(session, player)
     update(session)
+  }
+
+  // A player the Game put out for good, as the Host removed them or they were `dropped` for
+  // being away, keeps their place in the list until it is over, without Games won. The
+  // scoreboard no longer shows them.
+  function takeAway (session, player, dropped = false) {
+    Object.assign(player, { removed: true, gamesWon: 0, ...(dropped && { dropped }) })
+    session.removals.set(player.key, player.name)
+    session.drops[dropped ? 'add' : 'delete'](player.key)
+    endSeat(session, player)
   }
 
   // Back to the waiting list in play order, without the players who are no longer connected.
@@ -482,11 +530,12 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     session.players = inPlayOrder(session)
     session.game = null
     session.removals.clear()
+    session.drops.clear()
     for (const person of everyone(session)) {
       if (!person.device.connected && person.key !== null) endSeat(session, person)
     }
     // Their reason to watch, or to be told why they were not in the Game, no longer holds.
-    for (const person of everyone(session)) delete person.wasRemoved
+    for (const person of everyone(session)) forgetRemoval(person)
     session.players = everyone(session).filter(person => person.device.connected)
     session.observers = []
     update(session)

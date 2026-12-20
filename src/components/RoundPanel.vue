@@ -19,6 +19,7 @@
     </div>
 
     <p v-if="cancelledText">{{ cancelledText }}</p>
+    <p v-if="droppedText">{{ droppedText }}</p>
     <p v-if="seatedText">{{ seatedText }}</p>
 
     <p v-if="youAreOut && game.phase !== 'over'">You are out of the game, but you can keep watching.</p>
@@ -55,7 +56,7 @@
     </div>
 
     <template v-if="game.phase === 'roll'">
-      <p><strong>{{ turnName }}</strong> starts{{ game.result || cancelledText ? ' the next round' : '' }}.</p>
+      <p><strong>{{ turnName }}</strong> starts{{ game.result || cancelledText || droppedText ? ' the next round' : '' }}.</p>
       <button v-if="yourTurn" type="button" @click="play({ type: 'roll' })">Roll the dice</button>
     </template>
     <template v-else-if="game.phase === 'announce'">
@@ -96,6 +97,9 @@ import AnnounceForm from './AnnounceForm.vue'
 import DiceRow from './DiceRow.vue'
 import RerollForm from './RerollForm.vue'
 
+// Why a player who was dropped watches, or is not in this Game.
+const DROPPED_YOU = 'You were dropped from the game after being away for a whole round'
+
 export default {
   name: 'RoundPanel',
   components: { AnnounceForm, DiceRow, RerollForm },
@@ -123,16 +127,17 @@ export default {
     watchingText () {
       const { watching } = this.$store.state.session
       if (!watching) return ''
-      const why = watching.removed
-        ? 'The host removed you while you were away, so you are watching this game.'
-        : 'You are watching this game.'
+      const why = watching.dropped
+        ? `${DROPPED_YOU}, so you are watching it.`
+        : watching.removed ? 'The host removed you while you were away, so you are watching this game.' : 'You are watching this game.'
       return `${why} You join it, last in play order, when the round in progress is complete.`
     },
     // For a player who joined once the Game was over: that they are in the next one, and
     // why they were not in this one if the Host removed them from it.
     nextGameText () {
       if (!this.players[this.you]?.nextGame) return ''
-      const why = this.$store.state.session.removed ? 'The host removed you while you were away. ' : ''
+      const { removed, dropped } = this.$store.state.session
+      const why = dropped ? `${DROPPED_YOU}. ` : removed ? 'The host removed you while you were away. ' : ''
       return `${why}You are in the waiting list for the next game.`
     },
     // An Observer has no Turn, also not once the Game is over and it is nobody's.
@@ -217,6 +222,15 @@ export default {
       const { cancelled } = this.game
       return cancelled === undefined ? '' : `${removedText(this.players[cancelled])} The round is cancelled, and nobody loses a counter for it.`
     },
+    // Empty unless players were dropped for being away when the last Round was complete,
+    // until the next starter rolls.
+    droppedText () {
+      const { dropped = [] } = this.game
+      if (dropped.length === 1) return removedText(this.players[dropped[0]])
+      if (!dropped.length) return ''
+      const names = dropped.map(this.nameOf)
+      return `${names.slice(0, -1).join(', ')} and ${names.at(-1)} were dropped from the game after being away for a whole round.`
+    },
     // Empty unless Observers were seated when the last Round was complete, until the next
     // starter rolls. They all have the same Counters.
     seatedText () {
@@ -242,7 +256,7 @@ export default {
       if (phase === 'roll' || phase === 'over') {
         const outcome = result ? [this.challengeText, this.shownText, this.lossText, this.outText] : []
         const then = phase === 'over' ? `${this.winnerText}.` : next + (this.yourTurn ? ' Roll the dice.' : '')
-        return [...outcome, this.cancelledText, this.seatedText, then].filter(Boolean).join(' ')
+        return [...outcome, this.cancelledText, this.droppedText, this.seatedText, then].filter(Boolean).join(' ')
       }
       if (phase === 'announce' && rerolls) {
         // The count also makes every text differ from the last, so that each is read out.
@@ -285,7 +299,9 @@ export default {
         waiting: this.waiting,
         players: this.players,
         observers: this.observers,
-        counters: this.players.map(({ counters }) => counters)
+        counters: this.players.map(({ counters }) => counters),
+        you: this.you,
+        watchingText: this.watchingText
       }
     },
     error () {
@@ -331,8 +347,10 @@ export default {
       earlier: [],
       waiting: [],
       players: playersBefore ?? this.players.map(player => ({ ...player, disconnected: false, removed: false })),
-      // Who watches is on the screen.
+      // Who watches is on the screen, and why this player does.
       observers: this.observers,
+      you: this.you,
+      watchingText: this.watchingText,
       // Players seated during the Game had fewer.
       counters: this.players.map(({ seatedWith }) => seatedWith ?? session.startingCounters)
     }
@@ -375,10 +393,20 @@ export default {
       const played = missed.length > 0 || status !== before.status
       const waits = waiting.length > 0 && (played || waiting[0] !== before.waiting[0])
       const news = [...(played ? [...missed, status] : []), ...(waits ? waiting : [])]
-      // That a player disconnected is already said if the Game waits for them, and that one
-      // was removed if that cancelled the Round.
-      const said = played && this.cancelledText ? [...news, removedText(players[this.game.cancelled])] : news
-      news.push(...connectionNews(before.players, players, this.you).filter(text => !said.includes(text)))
+      // That a player disconnected is already said if the Game waits for them, that one was
+      // removed if that cancelled the Round, and that players were dropped at its end.
+      const { cancelled, dropped = [] } = this.game
+      const told = played ? [...(this.cancelledText ? [cancelled] : []), ...dropped] : []
+      const said = [...news, ...told.map(player => removedText(players[player]))]
+      // A player who now watches, as the Host removed them or they were dropped while this page
+      // was away, hears why, and nothing about the place they had.
+      const watchingNow = this.watchingText && this.watchingText !== before.watchingText
+      if (watchingNow) news.push(this.watchingText)
+      const left = before.you !== null && before.you !== this.you ? before.players[before.you]?.name : undefined
+      const aboutYou = left === undefined
+        ? []
+        : [`${left} is no longer in the session.`, `${left} is disconnected.`, `${left} is back.`, removedText({ name: left }), removedText({ name: left, dropped: true })]
+      news.push(...connectionNews(before.players, players, this.you).filter(text => !said.includes(text) && !aboutYou.includes(text)))
       news.push(...watchingNews(before.observers, observers, this.$store.state.session.watching?.place))
       news.push(...nextGameNews(before.players, players, this.you))
       // An Observer who is in the next Game now that this one is over.
