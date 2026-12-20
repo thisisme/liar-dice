@@ -117,6 +117,29 @@ describe('the Host removes an Observer', () => {
     expect(await reopened.open(game.code, 'f'.repeat(22), 1e9 + 1)).toMatchObject({ watching: { place: 0, unwatched: true } })
   })
 
+  test('one who was away and joins again by code is told why also when the name is taken or there is no place', async () => {
+    const game = await startGame([], { names: ['Anna', 'Bo', 'Cleo', 'Dilan', 'Ebba', 'Filip'] })
+    const { device: gunn, watching: { key } } = await watch(game, 'Gunn')
+    await watch(game, 'Hedda')
+    gunn.close()
+    await gunn.closed()
+    await Promise.all(game.devices.map(phone => phone.next('session')))
+    await hostRemoves(game, 'Gunn')
+    const why = 'The host removed you from watching this game while you were away.'
+
+    const page = await game.server.connect()
+    page.send(join(game.code, 'Hedda', { key: 'f'.repeat(22), keys: [key], opening: 1e9 }))
+    expect(await page.next()).toMatchObject({ type: 'error', reason: 'name-taken', message: `${why} Someone in this session is already called Hedda. Choose another name.` })
+
+    await watch(game, 'Ines')
+    page.send(join(game.code, 'Gunn', { key: 'f'.repeat(22), keys: [key], opening: 1e9 }))
+    expect(await page.next()).toMatchObject({ type: 'error', reason: 'session-full', message: `${why} This session already has eight people, counting those watching.` })
+
+    // Anyone else is refused as before.
+    page.send(join(game.code, 'Gunn', { key: 'g'.repeat(22), keys: [], opening: 1e9 }))
+    expect(await page.next()).toMatchObject({ type: 'error', reason: 'session-full', message: 'This session already has eight people, counting those watching.' })
+  })
+
   test('one who was away and joins again by code once the Game is over is told why, until "Play again"', async () => {
     const game = await startGame([FIVE_ACES], { names: ['Anna', 'Bo'], counters: 1 })
     const [anna, bo] = game.devices

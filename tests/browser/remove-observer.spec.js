@@ -80,6 +80,27 @@ test('someone removed from watching while away, who joins again by code, watches
   await expectEveryScreenGood(front)
 })
 
+test('someone removed from watching while away, who joins again by code under a name in use, is told why', async ({ browser, baseURL }) => {
+  const { anna, link } = await startGame(browser, baseURL, [])
+  const cleo = await watch(browser, link, 'Cleo')
+  await watch(browser, link, 'Dee')
+  const context = cleo.context()
+  await cleo.close()
+  await button(anna, 'Remove Cleo from watching').click()
+  await expect(anna.getByText('Watching: Dee', { exact: true })).toBeVisible()
+
+  const front = await context.newPage()
+  await front.goto(new URL('/', link).href)
+  const form = front.getByRole('region', { name: 'Join a session' })
+  await form.getByLabel('Session code').fill(new URL(link).searchParams.get('code'))
+  await form.getByLabel('Your name').fill('dee')
+  await button(form, 'Join session').click()
+  await expect(form.getByLabel('Your name')).toHaveAccessibleDescription(
+    'The host removed you from watching this game while you were away. Someone in this session is already called Dee. Choose another name.'
+  )
+  await expectEveryScreenGood(front)
+})
+
 test('someone removed from watching while away, who joins again by code once the winner is named, is told why', async ({ browser, baseURL }) => {
   const { anna, bo, link } = await startGame(browser, baseURL, [])
   const cleo = await watch(browser, link, 'Cleo')

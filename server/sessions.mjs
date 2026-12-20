@@ -43,6 +43,10 @@ function newObserver (name, device, { key = newKey(), opening }, request, wasRem
   return { ...newPlayer(name, device, { key, opening }, request), wasRemoved, wasDropped }
 }
 
+// What a device that joins again is told, if the Host removed it from watching while it was
+// away and it has not heard of it, when it cannot watch.
+const REMOVED_FROM_WATCHING_WHILE_AWAY = 'The host removed you from watching this game while you were away.'
+
 // Why someone was removed since "Play again", as their device is told. `wasUnwatched` if the
 // Host removed them from watching while they were away, and they joined again before their
 // browser heard of it.
@@ -172,15 +176,16 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   }
 
   // Refuses a newcomer for whom there is no place, or whose name is in use.
-  function placeFor (device, session, name) {
+  // `why` comes first in a refusal: what the device has not been told yet.
+  function placeFor (device, session, name, why = '') {
     if (placesTaken(session) >= MAX_PEOPLE) {
       const counting = session.observers.length ? 'people, counting those watching' : 'players'
-      refuse(device, 'session-full', `This session already has eight ${counting}.`)
+      refuse(device, 'session-full', `${why}This session already has eight ${counting}.`)
       return false
     }
     const sameName = nameInUse(session, name)
     if (sameName) {
-      refuse(device, 'name-taken', `Someone in this session is already called ${sameName.name}. Choose another name.`)
+      refuse(device, 'name-taken', `${why}Someone in this session is already called ${sameName.name}. Choose another name.`)
       return false
     }
     return true
@@ -353,11 +358,11 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (session.game && allKeys.some(key => session.oldKeys.get(key) >= message.opening)) {
       return invite(device, session, keys, removedKeys)
     }
-    if (!placeFor(device, session, name)) return
-    retireRemovals(session, allKeys)
     // A browser that was told the Host removed it from watching keeps that key apart, among
     // its `removedKeys`. One that still has it among the keys of seats was never told.
     const unwatched = keys.some(key => session.unwatched.has(key))
+    if (!placeFor(device, session, name, unwatched ? `${REMOVED_FROM_WATCHING_WHILE_AWAY} ` : '')) return
+    retireRemovals(session, allKeys)
     sitDown(device, session, { ...newObserver(name, device, message, request), ...(unwatched && { wasUnwatched: true }) })
   }
 
