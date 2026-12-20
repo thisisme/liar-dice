@@ -299,7 +299,9 @@ export default {
         waiting: this.waiting,
         players: this.players,
         observers: this.observers,
-        counters: this.players.map(({ counters }) => counters)
+        counters: this.players.map(({ counters }) => counters),
+        you: this.you,
+        watchingText: this.watchingText
       }
     },
     error () {
@@ -345,8 +347,10 @@ export default {
       earlier: [],
       waiting: [],
       players: playersBefore ?? this.players.map(player => ({ ...player, disconnected: false, removed: false })),
-      // Who watches is on the screen.
+      // Who watches is on the screen, and why this player does.
       observers: this.observers,
+      you: this.you,
+      watchingText: this.watchingText,
       // Players seated during the Game had fewer.
       counters: this.players.map(({ seatedWith }) => seatedWith ?? session.startingCounters)
     }
@@ -394,7 +398,15 @@ export default {
       const { cancelled, dropped = [] } = this.game
       const told = played ? [...(this.cancelledText ? [cancelled] : []), ...dropped] : []
       const said = [...news, ...told.map(player => removedText(players[player]))]
-      news.push(...connectionNews(before.players, players, this.you).filter(text => !said.includes(text)))
+      // A player who now watches, as the Host removed them or they were dropped while this page
+      // was away, hears why, and nothing about the place they had.
+      const watchingNow = this.watchingText && this.watchingText !== before.watchingText
+      if (watchingNow) news.push(this.watchingText)
+      const left = before.you !== null && before.you !== this.you ? before.players[before.you]?.name : undefined
+      const aboutYou = left === undefined
+        ? []
+        : [`${left} is no longer in the session.`, `${left} is disconnected.`, `${left} is back.`, removedText({ name: left }), removedText({ name: left, dropped: true })]
+      news.push(...connectionNews(before.players, players, this.you).filter(text => !said.includes(text) && !aboutYou.includes(text)))
       news.push(...watchingNews(before.observers, observers, this.$store.state.session.watching?.place))
       news.push(...nextGameNews(before.players, players, this.you))
       // An Observer who is in the next Game now that this one is over.

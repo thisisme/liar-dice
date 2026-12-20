@@ -333,16 +333,25 @@ describe('a dropped player who returns', () => {
 })
 
 describe('an Observer seated when a player is dropped', () => {
-  test('takes a new seat with the lowest Counters of those who still have some', async () => {
-    const table = await openTable([FIVE_ACES, FIVE_ACES], { names: FOUR })
-    await table.leave('Dilan')
-    await table.playRound('Anna', 'Bo')
+  test('takes a new seat, not the one the drop names, with the lowest Counters of those who still have some', async () => {
+    const table = await openTable([FIVE_ACES, FIVE_NINES, FIVE_NINES], { names: ['Anna', 'Bo'], counters: 4 })
     await table.join('Eli')
+    const { Eli: first } = await table.playRound('Anna', 'Bo')
+    expect(first.game.seated).toEqual([2])
+    // Eli announces more than the dice show, and leaves before Anna Challenges.
+    await table.act('Bo', roll)
+    await table.act('Bo', announce('Highest single number', 1))
+    await table.act('Eli', accept)
+    await table.act('Eli', announce('Five of a kind', 6))
+    await table.leave('Eli')
+    const { Anna: second } = await table.act('Anna', challenge)
+    expect(countersOf(second)).toEqual([4, 3, 2])
+    await table.join('Finn')
 
-    const { Eli: session } = await table.playRound('Bo', 'Cleo')
+    const { Finn: session } = await table.playRound('Anna', 'Bo')
 
-    expect(session.game).toMatchObject({ dropped: [3], seated: [4] })
-    expect(session.players.map(({ name }) => name)).toEqual(['Anna', 'Bo', 'Cleo', 'Dilan', 'Eli'])
-    expect(countersOf(session)).toEqual([3, 2, 2, 0, 2])
+    expect(session.game).toMatchObject({ dropped: [2], seated: [3] })
+    expect(session.players.map(({ name }) => name)).toEqual(['Anna', 'Bo', 'Eli', 'Finn'])
+    expect(countersOf(session)).toEqual([3, 3, 0, 3])
   })
 })

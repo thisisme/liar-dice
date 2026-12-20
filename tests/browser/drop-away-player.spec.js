@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { test } from './phones.js'
+import { controlConnection, openPhone, test } from './phones.js'
 import { button, counters, expectEveryScreenGood, FIVE_ACES, FIVE_NINES, readOut, startGame, stopServer, turnHeading } from './game-table.js'
 
 test.afterEach(stopServer)
@@ -89,4 +89,42 @@ test('a drop that leaves one player with Counters makes that player the winner, 
   await expect(again.getByText('You were dropped from the game after being away for a whole round. You are in the waiting list for the next game.', { exact: true })).toBeVisible()
   await expect(anna.getByText('Next game: Dilan', { exact: true })).toBeVisible()
   await expectEveryScreenGood(again)
+})
+
+// Someone new joins the Game in progress by its link, to watch it.
+async function joinToWatch (browser, link, name) {
+  const page = await openPhone(browser, link)
+  await page.getByLabel('Your name').fill(name)
+  await button(page, 'Join session').click()
+  await expect(page.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
+  return page
+}
+
+test('a player whose page stays open while they are dropped, and whose seat someone else takes, hears why they watch when back', async ({ browser, baseURL }) => {
+  const { phones: [anna, bo, cleo, dilan], link } = await startGame(browser, baseURL, [FIVE_ACES, FIVE_ACES, FIVE_ACES, FIVE_ACES], { names: FOUR })
+  const eli = await joinToWatch(browser, link, 'Eli')
+  await playRound(anna, bo)
+  await expect(counters(eli).nth(4)).toHaveText(/^Eli \(you\)\s*2 counters$/)
+  const connection = await controlConnection(eli)
+  await eli.reload()
+  await expect(counters(eli).nth(4)).toHaveText(/^Eli \(you\)\s*2 counters$/)
+  await connection.cut()
+  await expect(counters(anna).nth(4)).toContainText('Disconnected')
+  await playRound(bo, cleo)
+  await playRound(cleo, dilan)
+  await expect(anna.getByText('Eli was dropped from the game after being away for a whole round.', { exact: true })).toBeVisible()
+  // Finn takes Eli's seat once the next Round is complete.
+  const finn = await joinToWatch(browser, link, 'Finn')
+  await playRound(dilan, anna)
+  await expect(counters(anna).nth(4)).toHaveText(/^Finn\s*2 counters/)
+
+  connection.restore()
+
+  const why = 'You were dropped from the game after being away for a whole round, so you are watching it. You join it, last in play order, when the round in progress is complete.'
+  await expect(eli.getByText(why, { exact: true })).toBeVisible()
+  await expect(eli.getByText('Watching: Eli (you)', { exact: true })).toBeVisible()
+  await expect(readOut(eli)).toContainText(why)
+  await expect(readOut(eli)).not.toContainText('Eli')
+  await expect(readOut(eli)).not.toContainText('no longer in the session')
+  await expectEveryScreenGood(eli, finn)
 })
