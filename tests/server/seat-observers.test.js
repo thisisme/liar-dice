@@ -35,7 +35,8 @@ async function openTable (throws, options) {
       delete phones[name]
       device.close()
       await device.closed()
-      await everyone()
+      // What the others then received.
+      table.seen = await everyone()
       return device
     }
   }
@@ -248,9 +249,9 @@ describe('seating Observers when a Round is complete', () => {
       const { session } = seen.Anna
       const { turn, seated = [], order = session.players.map((_, place) => place) } = session.game
       // Those seated are last in play order, and the seats never grow beyond the opening
-      // players and nine more.
+      // players and eleven more.
       if (seated.length) expect(order.slice(-seated.length)).toEqual(seated)
-      expect(session.players.length).toBeLessThanOrEqual(4 + 9)
+      expect(session.players.length).toBeLessThanOrEqual(4 + 11)
       const name = session.players[turn].name
       if (name === 'Anna') {
         await table.act('Anna', roll)
@@ -276,4 +277,95 @@ describe('seating Observers when a Round is complete', () => {
       expect(seen[name]).toMatchObject({ type: 'session', you: null })
     }
   })
+})
+
+describe('a newcomer in the seat of a removed player', () => {
+  // Anna and Bo start. Cleo and Dilan are seated after the first Challenge. Cleo is removed
+  // on her Turn, and Eve, who joined since, takes her seat at the next Challenge: last in
+  // play order, after Dilan, though her seat comes before his.
+  async function eveInCleosSeat () {
+    const table = await openTable([FIVE_ACES, FIVE_ACES, FIVE_ACES, FIVE_ACES, FIVE_NINES, FIVE_ACES, FIVE_NINES], { names: ['Anna', 'Bo'] })
+    await table.join('Cleo')
+    await table.join('Dilan')
+    await table.act('Anna', roll)
+    await table.act('Anna', announce('One pair', 6))
+    await table.act('Bo', challenge)
+    await table.leave('Cleo')
+    await table.act('Bo', roll)
+    await table.act('Bo', announce('One pair', 6))
+    await table.act('Anna', remove('Cleo'))
+    await table.join('Eve')
+    await table.act('Dilan', roll)
+    await table.act('Dilan', announce('One pair', 6))
+    const seen = await table.act('Anna', challenge)
+    expect(names(seen.Eve.session)).toEqual(['Anna', 'Bo', 'Eve', 'Dilan'])
+    expect(seen.Eve.session.game).toMatchObject({ order: [0, 1, 3, 2], seated: [2] })
+    return table
+  }
+
+  test('the Host role passes in play order', async () => {
+    const table = await eveInCleosSeat()
+    await table.leave('Anna')
+    expect(table.seen.Eve.session.players.find(player => player.host).name).toBe('Bo')
+    // Dilan comes after Bo in play order, though Eve's seat comes before his.
+    await table.leave('Bo')
+    for (const { session } of Object.values(table.seen)) {
+      expect(session.players.find(player => player.host).name).toBe('Dilan')
+    }
+  })
+
+  test('the scoreboard and "Play again" keep play order', async () => {
+    const table = await eveInCleosSeat()
+    await table.leave('Anna')
+    await table.leave('Bo')
+    await table.act('Dilan', remove('Anna'))
+    await table.act('Dilan', remove('Bo'))
+    await table.act('Dilan', roll)
+    await table.act('Dilan', announce('Five of a kind', 6))
+    await table.act('Eve', challenge)
+    await table.act('Eve', roll)
+    await table.act('Eve', announce('Five of a kind', 6))
+    let seen = await table.act('Dilan', challenge)
+    expect(seen.Dilan.session.game.winner).toBe(3)
+
+    seen = await table.act('Dilan', { type: 'play-again' })
+    for (const { session } of Object.values(seen)) {
+      expect(session.players).toEqual([
+        { name: 'Dilan', host: true, gamesWon: 1 },
+        { name: 'Eve', host: false, gamesWon: 0 }
+      ])
+    }
+    seen = await table.act('Dilan', { type: 'start', counters: 2 })
+    expect(names(seen.Eve.session)).toEqual(['Dilan', 'Eve'])
+    expect(seen.Eve.session.game.turn).toBe(0)
+  })
+})
+
+test('a newcomer does not take the seat of a removed player that the last Challenge names', async () => {
+  const table = await openTable([FIVE_ACES, FIVE_NINES], { names: ['Anna', 'Bo'] })
+  await table.join('Cleo')
+  await table.join('Dilan')
+  await table.act('Anna', roll)
+  await table.act('Anna', announce('One pair', 6))
+  await table.act('Bo', challenge)
+  await table.act('Bo', roll)
+  await table.act('Bo', announce('One pair', 1))
+  await table.act('Cleo', accept)
+  await table.act('Cleo', announce('Five of a kind', 6))
+  // Cleo's Announcement was false: she loses to Dilan, who starts the next Round.
+  let seen = await table.act('Dilan', challenge)
+  expect(seen.Anna.session.game).toMatchObject({ turn: 3, result: { challenger: 3, loser: 2 } })
+
+  // Before he rolls, Cleo is removed, Eve joins, and Dilan is removed, which cancels the Round.
+  await table.leave('Cleo')
+  await table.act('Anna', remove('Cleo'))
+  await table.join('Eve')
+  await table.leave('Dilan')
+  seen = await table.act('Anna', remove('Dilan'))
+
+  const { session } = seen.Eve
+  expect(session.game).toMatchObject({ cancelled: 3, seated: [4], result: { announcement: { player: 2 }, challenger: 3, loser: 2 } })
+  expect(names(session)).toEqual(['Anna', 'Bo', 'Cleo', 'Dilan', 'Eve'])
+  expect(session.players[2]).toMatchObject({ name: 'Cleo', removed: true })
+  expect(seen.Eve.you).toBe(4)
 })

@@ -23,7 +23,9 @@ export default {
   name: 'ScoreBoard',
   computed: {
     players () {
-      return this.$store.state.session.session.players.filter(player => !player.removed && !player.nextGame)
+      const { players, game } = this.$store.state.session.session
+      const inOrder = game?.order?.map(place => players[place]) ?? players
+      return inOrder.filter(player => !player.removed && !player.nextGame)
     }
   }
 }

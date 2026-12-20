@@ -178,3 +178,41 @@ test('a newcomer can take the seat of a player removed since they were seated, a
   await button(dilan, 'Announce').click()
   await expect(turnHeading(eve)).toHaveText('Your turn')
 })
+
+test('the scoreboard follows play order once a newcomer has taken the seat of a removed player', async ({ browser, baseURL }) => {
+  const { anna, bo, phones: [,, fay], link } = await startGame(browser, baseURL, Array(4).fill(FIVE_ACES), { counters: 1, names: ['Anna', 'Bo', 'Fay'] })
+  const cleo = await joinByCode(browser, link, 'Cleo')
+  const dilan = await joinByCode(browser, link, 'Dilan')
+  // Bo is out, and Cleo and Dilan are seated. Cleo leaves and the Host removes her.
+  await boLosesAChallenge(anna, bo)
+  await expect(counters(anna)).toHaveText([/Anna/, /Bo/, /Fay/, /Cleo/, /Dilan/])
+  await cleo.close()
+  await button(anna, 'Remove Cleo').click()
+  await expect(counters(anna).nth(3)).toContainText('Removed')
+
+  // Eve takes Cleo's seat when Anna loses a Challenge to Dilan: last in play order.
+  const eve = await joinByCode(browser, link, 'Eve')
+  await expect(eve.getByText('Watching: Eve (you)', { exact: true })).toBeVisible()
+  const announce = async (page, hand) => {
+    await page.getByLabel('Hand', { exact: true }).selectOption(hand)
+    await button(page, 'Announce').click()
+  }
+  await button(fay, 'Roll the dice').click()
+  await announce(fay, 'One pair')
+  await button(dilan, 'Accept').click()
+  await announce(dilan, 'Five of a kind')
+  await button(anna, 'Challenge').click()
+  await expect(counters(eve)).toHaveText([/Anna/, /Bo/, /Fay/, /Dilan/, /Eve/])
+
+  // Dilan, then Fay, lose a Challenge, and Eve wins.
+  await button(fay, 'Roll the dice').click()
+  await announce(fay, 'One pair')
+  await button(dilan, 'Challenge').click()
+  await button(eve, 'Roll the dice').click()
+  await announce(eve, 'One pair')
+  await button(fay, 'Challenge').click()
+
+  for (const page of [anna, bo, fay, dilan, eve]) {
+    await expect(page.getByRole('table', { name: 'Scoreboard' }).getByRole('rowheader')).toHaveText(['Anna', 'Bo', 'Fay', 'Dilan', 'Eve'])
+  }
+})

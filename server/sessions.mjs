@@ -226,8 +226,17 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     device.send({ type: 'session', session: viewFor(session, null), you: null, watching, key })
   }
 
-  // A Host who is not connected passes the role to the next connected player in order.
-  function passOnHost ({ players, host }) {
+  // The players in play order: during a Game, its play order, then those who joined once it
+  // was over, in the order they came.
+  function inPlayOrder ({ players, game }) {
+    if (!game) return players
+    return [...game.order().map(index => players[index]), ...players.slice(game.seats())]
+  }
+
+  // A Host who is not connected passes the role to the next connected player in play order.
+  function passOnHost (session) {
+    const { host } = session
+    const players = inPlayOrder(session)
     const place = players.indexOf(host)
     const inOrder = [...players.slice(place), ...players.slice(0, place)]
     return inOrder.find(player => player.device.connected) ?? host
@@ -461,8 +470,8 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     update(session)
   }
 
-  // Back to the waiting list, without the players who are no longer connected. The
-  // Observers who are connected join it last, in the order they came.
+  // Back to the waiting list in play order, without the players who are no longer connected.
+  // The Observers who are connected join it last, in the order they came.
   function playAgain (device) {
     const session = seated.get(device)
     if (session?.host.device !== device) {
@@ -470,6 +479,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     }
     if (!session.game) return refuse(device, 'no-game', 'The game has not started.')
     if (session.game.winner() === null) return refuse(device, 'game-in-progress', 'This game is not over yet.')
+    session.players = inPlayOrder(session)
     session.game = null
     session.removals.clear()
     for (const person of everyone(session)) {

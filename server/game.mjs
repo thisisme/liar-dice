@@ -20,8 +20,9 @@ function areDistinctPlaces (places) {
 // is complete and the Game goes on, `newcomers()` says how many players to seat last in play
 // order, from the next Round, and `seat` gets their seats in that order. A newcomer takes the
 // seat of a player seated and then removed since the roll-off if there is one, else a new
-// one. So the seats stay at most the opening players and nine more: eight people, and the
-// seat of a player whose removal just cancelled the Round.
+// one. So the seats stay at most the opening players and eleven more: eight people, the
+// seat of a player whose removal just cancelled the Round, and the two that the result of
+// the last Challenge names.
 export function createGame ({ playerCount, counters: startingCounters, rollDie, newcomers = () => 0, seat = () => {} }) {
   const counters = Array(playerCount).fill(startingCounters)
   const { turn: starter, rollOff } = rollOffForFirstTurn(playerCount, rollDie)
@@ -74,10 +75,11 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
   // Seats the newcomers, each with as many Counters as the lowest count among the players
   // who still have Counters, connected or not.
   // A removed player's seat is free once nothing on the screens names them: not the opening
-  // roll-off, nor a Round they cancelled.
+  // roll-off, a Round they cancelled, nor the result of the last Challenge.
   function seatNewcomers () {
     const lowest = Math.min(...counters.filter(count => count > 0))
-    const free = [...removed].filter(player => player >= playerCount && player !== cancelled).sort((a, b) => a - b)
+    const named = new Set([cancelled, ...(result ? [result.announcement.player, result.challenger] : [])])
+    const free = [...removed].filter(player => player >= playerCount && !named.has(player)).sort((a, b) => a - b)
     seated = Array.from({ length: newcomers() }, () => {
       const player = free.length ? free.shift() : counters.length
       removed.delete(player)
@@ -192,6 +194,11 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
 
     counters (player) {
       return counters[player]
+    },
+
+    // The seats in play order, removed ones included.
+    order () {
+      return [...order]
     },
 
     // How many players have a seat in this Game, removed ones included.
