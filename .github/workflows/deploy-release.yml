@@ -91,10 +91,6 @@ jobs:
     environment:
       name: production
       url: ${{ vars.APP_URL }}
-    env:
-      # The tags are a secret so that the public log does not show them; the step below
-      # cannot test a secret in its condition, but it can test this.
-      USE_TAILSCALE: ${{ secrets.TS_TAGS != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,21 +101,18 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      # Only when the Coolify API is reachable over a Tailscale network alone.
+      # The Coolify API is reachable over the tailnet only: connect before contacting it.
       - name: Connect to Tailscale
-        if: ${{ env.USE_TAILSCALE == 'true' }}
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: ${{ secrets.TS_TAGS }}
+          tags: tag:ci
 
-      # Coolify's address and the application's UUID are secrets, not variables, so that
-      # the public log masks them, also in the step's list of environment variables.
       - name: Deploy the release commit with Coolify
         env:
-          COOLIFY_URL: ${{ secrets.COOLIFY_URL }}
-          COOLIFY_APP_UUID: ${{ secrets.COOLIFY_APP_UUID }}
+          COOLIFY_URL: ${{ vars.COOLIFY_URL }}
+          COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
           RELEASE_SHA: ${{ github.sha }}
         run: node scripts/deploy-coolify.mjs

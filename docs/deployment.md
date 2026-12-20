@@ -46,21 +46,20 @@ In the repository's **Settings**, **Environments**, create an environment named 
 
 | Name | Kind | Value |
 | :-- | :-- | :-- |
-| `COOLIFY_URL` | Secret | Coolify's address as the workflow reaches it, without `/api/v1`, for example `https://coolify.example.com` |
-| `COOLIFY_APP_UUID` | Secret | The application's UUID |
-| `COOLIFY_TOKEN` | Secret | The API token |
+| `COOLIFY_URL` | Variable | Coolify's address as the workflow reaches it over Tailscale, without `/api/v1`, for example `https://coolify.example.com` |
+| `COOLIFY_APP_UUID` | Variable | The application's UUID |
 | `APP_URL` | Variable | The address players use, for example `https://liar.example.com`; the workflow checks its `/health` |
-| `TS_TAGS` | Secret, optional | Only if the workflow reaches the Coolify API over Tailscale: the tag or tags its runner joins with, for example `tag:github-deploy` |
-| `TS_OAUTH_CLIENT_ID` | Secret, with `TS_TAGS` | Tailscale OAuth client ID |
-| `TS_OAUTH_SECRET` | Secret, with `TS_TAGS` | Tailscale OAuth client secret |
+| `COOLIFY_TOKEN` | Secret | The API token |
+| `TS_OAUTH_CLIENT_ID` | Secret | Tailscale OAuth client ID |
+| `TS_OAUTH_SECRET` | Secret | Tailscale OAuth client secret |
 
-The repository is public, and so are its workflow logs. Coolify's address, the application's UUID and the Tailscale tags are therefore secrets rather than variables: GitHub prints the values of variables in the logs and hides those of secrets. The deploy script also keeps the address and the UUIDs out of its messages.
+The workflow always joins the tailnet with the tag `tag:ci`, written in the workflow itself, before it contacts Coolify. It reads no `TS_TAGS` secret: if the `production` environment still has one, you can remove it once this workflow is in use. The repository is public, and so are its workflow logs. Variables are printed there as they are; the deploy script keeps Coolify's address and the UUIDs out of its own messages, and only the token and the Tailscale credentials are masked secrets.
 
-### Tailscale (only with `TS_TAGS`)
+### Tailscale
 
-- Define the tag from `TS_TAGS` in the tailnet policy.
-- Create an OAuth client with the writable `auth_keys` scope and that tag.
-- Allow the tag to reach only the Coolify server's API port.
+- Define `tag:ci` in the tailnet policy.
+- Create an OAuth client with the writable `auth_keys` scope and the tag `tag:ci`.
+- Allow `tag:ci` to reach only the Coolify server's API port.
 
 ## Release and deploy
 
@@ -68,7 +67,7 @@ The repository is public, and so are its workflow logs. Coolify's address, the a
 2. On GitHub, draft a new release of the commit you want, usually the tip of `main`, with a new tag such as `v1.2.0`. Leave **Set as a pre-release** unticked and publish it.
 3. Follow the run in **Actions**, under **Deploy release**:
    1. **Test and build the release commit** checks out the commit the tag points to, and stops if the tag has been moved since the release was published. It runs `npm ci`, `npx eslint .`, `npm run build` and `npm test` (with the browser tests), then builds the container from `Dockerfile` and checks that it answers `/health` and that Docker reports it as healthy.
-   2. **Deploy the release commit to production** starts only if all of that passed. It connects to Tailscale if `TS_TAGS` is set. It looks through all of the application's deployments in Coolify: if one is still queued or running, it waits up to 30 minutes for it to end, and changes nothing until then. It then sets the Coolify application to the release's commit, requests a deployment, and asks Coolify every 10 seconds how it is going. It fails if the deployment ends in any other way than finished, if Coolify finished another commit, or if it has not ended after 30 minutes. Then it waits up to 5 minutes for `APP_URL/health` to answer `ok`.
+   2. **Deploy the release commit to production** starts only if all of that passed. It connects to Tailscale as `tag:ci`. It looks through all of the application's deployments in Coolify: if one is still queued or running, it waits up to 30 minutes for it to end, and changes nothing until then. It then sets the Coolify application to the release's commit, requests a deployment, and asks Coolify every 10 seconds how it is going. It fails if the deployment ends in any other way than finished, if Coolify finished another commit, or if it has not ended after 30 minutes. Then it waits up to 5 minutes for `APP_URL/health` to answer `ok`.
 4. A failure shows as a red run in **Actions**, with the reason as an error on the run's page. By default, GitHub also notifies whoever published the release.
 
 Only one deployment runs at a time, and a running one is never cancelled. GitHub keeps one more run waiting: if more releases are published while one deploys, a newer one replaces the one waiting, which shows as cancelled. GitHub does not promise to keep them in order, so publish one release at a time and wait for it. The release that deploys last is the one that stays. If a run timed out or was cancelled while Coolify was still deploying, the next run waits for that deployment to end before it changes the application.
@@ -86,8 +85,8 @@ Only one deployment runs at a time, and a running one is never cancelled. GitHub
 | :-- | :-- |
 | A test, lint, build or container step fails | The same failure is on the release's commit: fix it on `main` and publish a new release. Nothing was deployed. |
 | The tag now points to another commit | Someone moved the tag after publishing. Publish a new release with a new tag. |
-| `Missing settings` | The `production` environment lacks one of the secrets in the table. |
-| `could not reach the Coolify API` | `COOLIFY_URL`, the Tailscale settings, or Coolify's API allowlist. |
+| `Missing settings` | The `production` environment lacks one of the variables or secrets in the table. |
+| `could not reach the Coolify API` | `COOLIFY_URL`, the Tailscale credentials and policy for `tag:ci`, or Coolify's API allowlist. |
 | `the Coolify API answered 401` or `403` | The token, its permissions, or whether the API is enabled. |
 | `the Coolify API answered 404` | The application's UUID, or a team the token does not belong to. If it is `Checking for earlier deployments` that fails, Coolify may be too old to list an application's deployments (`/api/v1/deployments/applications/…`): update it. |
 | `ended as failed` | The deployment's log in Coolify, usually a build that fails there but not on GitHub, or Coolify unable to fetch the commit. |
