@@ -33,8 +33,8 @@ function newPlayer (name, device, { key = newKey(), opening }, request) {
   return { name, device, opening: Number.isSafeInteger(opening) ? opening : 0, request, key, gamesWon: 0 }
 }
 
-// Someone who joined a Game in progress and watches it, as a player who is out does. They
-// have a key in the same way. `wasRemoved` if the Host removed them since "Play again".
+// Someone who joins: they watch a Game in progress, as a player who is out does, and have a
+// key in the same way. `wasRemoved` if the Host removed them since "Play again".
 function newObserver (name, device, { key = newKey(), opening }, request, wasRemoved = false) {
   return { ...newPlayer(name, device, { key, opening }, request), wasRemoved }
 }
@@ -92,6 +92,18 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   // How many places are taken. A removed player has none.
   const placesTaken = ({ players, observers }) => players.filter(player => !player.removed).length + observers.length
 
+  // A Game that has no winner yet. Once it has one, those who join are players of the next.
+  const inPlay = ({ game }) => Boolean(game) && game.winner() === null
+
+  // A player's Counters in the Game, or that they joined once it was over and are in the
+  // next one.
+  function inGame (game, index) {
+    if (!game) return {}
+    if (index >= game.seats()) return { nextGame: true }
+    const seatedWith = game.seatedWith(index)
+    return { counters: game.counters(index), ...(seatedWith !== undefined && { seatedWith }) }
+  }
+
   // The Session as one player may see it. `you` is null for an Observer: no player's
   // place, so not that of the player who holds the dice.
   function viewFor (session, you) {
@@ -102,7 +114,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
         host: player === session.host,
         gamesWon: player.gamesWon,
         ...(player.removed ? { removed: true } : !player.device.connected && { disconnected: true }),
-        ...(session.game && { counters: session.game.counters(index) })
+        ...inGame(session.game, index)
       })),
       ...(session.observers.length && {
         observers: session.observers.map(({ name, device }) => ({ name, ...(!device.connected && { disconnected: true }) }))
@@ -201,18 +213,30 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     })
   }
 
-  // A player gets the Session as they may see it, and is told which player they are. An
+  // A player gets the Session as they may see it, and is told which player they are, and,
+  // if they joined once the Game was over, whether the Host had removed them from it. An
   // Observer is told which of them they are, and why they watch if they were removed.
   function sendTo (session, person) {
     const { device, key } = person
     const you = session.players.indexOf(person)
-    if (you !== -1) return device.send({ type: 'session', session: viewFor(session, you), you, key })
+    if (you !== -1) {
+      return device.send({ type: 'session', session: viewFor(session, you), you, key, ...(person.wasRemoved && { removed: true }) })
+    }
     const watching = { place: session.observers.indexOf(person), ...(person.wasRemoved && { removed: true }) }
     device.send({ type: 'session', session: viewFor(session, null), you: null, watching, key })
   }
 
-  // A Host who is not connected passes the role to the next connected player in order.
-  function passOnHost ({ players, host }) {
+  // The players in play order: during a Game, its play order, then those who joined once it
+  // was over, in the order they came.
+  function inPlayOrder ({ players, game }) {
+    if (!game) return players
+    return [...game.order().map(index => players[index]), ...players.slice(game.seats())]
+  }
+
+  // A Host who is not connected passes the role to the next connected player in play order.
+  function passOnHost (session) {
+    const { host } = session
+    const players = inPlayOrder(session)
     const place = players.indexOf(host)
     const inOrder = [...players.slice(place), ...players.slice(0, place)]
     return inOrder.find(player => player.device.connected) ?? host
@@ -222,8 +246,9 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   function update (session) {
     session.host = passOnHost(session)
     clearTimeout(session.ending)
-    if (everyone(session).some(person => person.device.connected)) {
-      everyone(session).forEach(person => sendTo(session, person))
+    const connected = everyone(session).filter(person => person.device.connected)
+    if (connected.length) {
+      connected.forEach(person => sendTo(session, person))
     } else {
       session.ending = setTimeout(() => sessions.delete(session.code), ABANDONED_AFTER)
       // Does not keep a server that is stopping.
@@ -278,26 +303,28 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     }
     if (!placeFor(device, session, name)) return
     retireRemovals(session, allKeys)
-    if (session.game) return watch(device, session, newObserver(name, device, message, request))
-    session.players.push(newPlayer(name, device, message, request))
+    sitDown(device, session, newObserver(name, device, message, request))
+  }
+
+  // Someone watches the Game in progress from this device, or else joins the waiting list,
+  // also that of the next Game once this one has a winner.
+  function sitDown (device, session, person) {
+    if (inPlay(session)) {
+      session.observers.push(person)
+    } else {
+      session.players.push(person)
+    }
     seated.set(device, session)
     update(session)
   }
 
-  // Someone watches the Game in progress from this device.
-  function watch (device, session, observer) {
-    session.observers.push(observer)
-    seated.set(device, session)
-    update(session)
-  }
-
-  // A player whom the Host removed since "Play again" watches the Game. They keep the key
-  // of the seat they had: their browser may have no other, as when it got that seat back on
-  // another connection while a Join of it was held up. It keeps that key, among its
-  // `removedKeys`, until it has a place again.
+  // A player whom the Host removed since "Play again" watches the Game, or is in the next
+  // one if it is over. They keep the key of the seat they had: their browser may have no
+  // other, as when it got that seat back on another connection while a Join of it was held
+  // up. It keeps that key, among its `removedKeys`, until it has a place again.
   function watchAfterRemoval (device, session, name, key, opening, request) {
     session.oldKeys.delete(key)
-    watch(device, session, newObserver(name, device, { key, opening }, request, true))
+    sitDown(device, session, newObserver(name, device, { key, opening }, request, true))
   }
 
   // A device opens the link of a Session: back to its seat, or else free to join.
@@ -369,8 +396,33 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
       return refuse(device, 'invalid-counters', 'Choose a whole number from 1 to 10 for starting counters.')
     }
     session.startingCounters = counters
-    session.game = createGame({ playerCount: session.players.length, counters, rollDie })
+    session.game = createGame({
+      playerCount: session.players.length,
+      counters,
+      rollDie,
+      newcomers: () => session.observers.length,
+      seat: seats => seatObservers(session, seats)
+    })
     update(session)
+  }
+
+  // When a Round is complete and the Game goes on, every Observer becomes a player, in the
+  // order they came, with no Games won. Each takes the seat the Game gives them, which may be
+  // that of a removed player: last in play order either way.
+  function seatObservers (session, seats) {
+    session.observers.forEach((observer, index) => {
+      delete observer.wasRemoved
+      session.players[seats[index]] = observer
+    })
+    session.observers = []
+  }
+
+  // Once the Game is over, every Observer is a player of the next one, last in the waiting
+  // list in the order they came, with no Games won.
+  function joinNextGame (session) {
+    for (const observer of session.observers) delete observer.wasRemoved
+    session.players.push(...session.observers)
+    session.observers = []
   }
 
   function play (device, message) {
@@ -384,10 +436,12 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   }
 
   // After each change to a Game. Nothing can change once it is over, so each win is
-  // counted once.
-  function countWin ({ game, players }) {
-    const winner = game.winner()
-    if (winner !== null) players[winner].gamesWon++
+  // counted once. Those who watched it are then players of the next Game.
+  function countWin (session) {
+    const winner = session.game.winner()
+    if (winner === null) return
+    session.players[winner].gamesWon++
+    joinNextGame(session)
   }
 
   // The Host takes the seat of a disconnected player away for good. During a Game the
@@ -416,8 +470,8 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     update(session)
   }
 
-  // Back to the waiting list, without the players who are no longer connected. The
-  // Observers who are connected join it last, in the order they came.
+  // Back to the waiting list in play order, without the players who are no longer connected.
+  // The Observers who are connected join it last, in the order they came.
   function playAgain (device) {
     const session = seated.get(device)
     if (session?.host.device !== device) {
@@ -425,13 +479,14 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     }
     if (!session.game) return refuse(device, 'no-game', 'The game has not started.')
     if (session.game.winner() === null) return refuse(device, 'game-in-progress', 'This game is not over yet.')
+    session.players = inPlayOrder(session)
     session.game = null
     session.removals.clear()
     for (const person of everyone(session)) {
       if (!person.device.connected && person.key !== null) endSeat(session, person)
     }
-    // Their reason to watch no longer holds.
-    for (const observer of session.observers) observer.wasRemoved = false
+    // Their reason to watch, or to be told why they were not in the Game, no longer holds.
+    for (const person of everyone(session)) delete person.wasRemoved
     session.players = everyone(session).filter(person => person.device.connected)
     session.observers = []
     update(session)

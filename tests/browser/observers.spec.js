@@ -7,8 +7,8 @@ import {
 
 test.afterEach(stopServer)
 
-const WATCHING = 'You are watching this game. You can play in the next one.'
-const WATCHING_REMOVED = 'The host removed you while you were away, so you are watching this game. You can play in the next one.'
+const WATCHING = 'You are watching this game. You join it, last in play order, when the round in progress is complete.'
+const WATCHING_REMOVED = 'The host removed you while you were away, so you are watching this game. You join it, last in play order, when the round in progress is complete.'
 
 // A phone that keeps everything it receives, at the front page of the server of `link`.
 async function frontPage (browser, link) {

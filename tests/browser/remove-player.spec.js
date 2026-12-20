@@ -8,7 +8,7 @@ import {
 test.afterEach(stopServer)
 
 const NO_LONGER = 'You no longer have a place in this session. You can join it again as a new player.'
-const WATCHING_REMOVED = 'The host removed you while you were away, so you are watching this game. You can play in the next one.'
+const WATCHING_REMOVED = 'The host removed you while you were away, so you are watching this game. You join it, last in play order, when the round in progress is complete.'
 
 const waitingList = page => page.getByRole('list', { name: 'Players' }).getByRole('listitem')
 const scores = page => page.getByRole('table', { name: 'Scoreboard' }).getByRole('row')
@@ -476,7 +476,7 @@ test('a player with a long name can be removed on a screen 320 CSS pixels wide',
   await expectEveryScreenGood(anna, cleo)
 })
 
-test('a removed player whose page was still open watches the rest of the Game, and plays in the next', async ({ browser, baseURL }) => {
+test('a removed player whose page was still open, back once the winner is named, is told why and plays in the next Game', async ({ browser, baseURL }) => {
   const { anna, bo } = await startGame(browser, baseURL, [PAIR_OF_TENS])
   const connection = await controlConnection(bo)
   await bo.reload()
@@ -487,10 +487,10 @@ test('a removed player whose page was still open watches the rest of the Game, a
 
   connection.restore()
 
-  await expect(bo.getByText(WATCHING_REMOVED, { exact: true })).toBeVisible()
+  await expect(bo.getByText('The host removed you while you were away. You are in the waiting list for the next game.', { exact: true })).toBeVisible()
   await expect(turnHeading(bo)).toHaveText('Anna wins the game')
   await expect(button(bo, 'Play again')).toHaveCount(0)
-  await expect(anna.getByText('Watching: Bo', { exact: true })).toBeVisible()
+  await expect(anna.getByText('Next game: Bo', { exact: true })).toBeVisible()
   await expectEveryScreenGood(bo)
   await button(anna, 'Play again').click()
   await expect(waitingList(anna)).toHaveText(['Anna (you) Host', 'Bo'])

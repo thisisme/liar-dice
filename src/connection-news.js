@@ -1,13 +1,23 @@
 export const removedText = ({ name }) => `${name} was removed from the game.`
 
+// Who joined the next Game since `before`, once this one is over, as sentences for screen
+// readers. Players keep their places, and those who join come last.
+export function nextGameNews (before, players, you) {
+  return players.flatMap(({ name, nextGame }, place) =>
+    nextGame && place !== you && !before[place]?.nextGame ? [`${name} joins the next game.`] : []
+  )
+}
+
 // What changed in who is in the Session, who is connected and who is Host, as sentences for
 // screen readers. None when nothing did. `before` and `players` are the players of one
-// Session, `you` is a place.
+// Session, `you` is a place. During a Game a player keeps their place, unless they were
+// removed and a newcomer took it. A removed player's name can be that of one seated later.
 export function connectionNews (before, players, you) {
-  const news = before.filter(({ name }) => !players.some(player => player.name === name))
+  // A removed player's place can be taken by a newcomer: their removal was said already.
+  const news = before.filter(({ name, removed }) => !removed && !players.some(player => player.name === name))
     .map(({ name }) => `${name} is no longer in the session.`)
   players.forEach((player, place) => {
-    const was = before.find(({ name }) => name === player.name)
+    const was = before[place]?.name === player.name ? before[place] : before.find(({ name }) => name === player.name)
     if (player.disconnected && !was?.disconnected) news.push(`${player.name} is disconnected.`)
     if (player.removed && !was?.removed) news.push(removedText(player))
     if (was?.disconnected && !player.disconnected && !player.removed && place !== you) news.push(`${player.name} is back.`)

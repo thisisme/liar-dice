@@ -111,6 +111,8 @@ export default {
     // For an Observer: { place } among the Observers, and `removed` if the Host removed them
     // since "Play again" (from this Game or the waiting list before it). Otherwise null.
     watching: null,
+    // True for a player who joined a Game that was over after the Host removed them from it.
+    removed: false,
     // What gets this device its seat back, the latest first. Read once: a key that another
     // tab saves later is for a seat of that tab.
     keys: savedKeys(codeFromLink()),
@@ -159,17 +161,19 @@ export default {
       state.removing = state.removing.filter(removal => removal.id !== id)
       if (message) state.removeError = { name, message }
     },
-    session (state, { session, you, watching = null, key, answered }) {
+    session (state, { session, you, watching = null, removed = false, key, answered }) {
       state.opening = false
       state.playersBefore = state.session?.players ?? null
       state.session = session
       state.addressCode = session.code
       state.you = you
       state.watching = watching
+      state.removed = removed
       state.keys = [key]
-      // The reason holds only while that player is there.
-      const kept = session.players.find(({ name }) => name === state.removeError?.name)
-      if (!kept || kept.disconnected || kept.removed) state.removeError = null
+      // The reason holds only while that player is there. A removed player's name can be
+      // that of a player seated since.
+      const kept = session.players.find(({ name, removed }) => name === state.removeError?.name && !removed)
+      if (!kept || kept.disconnected) state.removeError = null
       // Others can change the Session while this player's form or action is in flight.
       if (state.pending && !answered) return
       state.pending = false
@@ -190,6 +194,7 @@ export default {
       state.session = null
       state.you = null
       state.watching = null
+      state.removed = false
       state.keys = []
       if (error) state.error = { form: 'join-link', ...error }
     },
@@ -228,6 +233,7 @@ export default {
       state.session = null
       state.you = null
       state.watching = null
+      state.removed = false
     }
   },
   actions: {
