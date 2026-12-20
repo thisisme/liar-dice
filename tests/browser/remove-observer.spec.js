@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import { openPhone, test } from './phones.js'
-import { button, expectEveryScreenGood, readOut, startGame, stopServer } from './game-table.js'
+import { button, expectEveryScreenGood, readOut, startGame, stopServer, turnHeading } from './game-table.js'
 
 test.afterEach(stopServer)
 
@@ -78,6 +78,33 @@ test('someone removed from watching while away, who joins again by code, watches
     await expect(page.getByText(why)).toHaveCount(0)
   }
   await expectEveryScreenGood(front)
+})
+
+test('someone removed from watching while away, who joins again by code once the winner is named, is told why', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [])
+  const cleo = await watch(browser, link, 'Cleo')
+  const context = cleo.context()
+  await cleo.close()
+  await button(anna, 'Remove Cleo from watching').click()
+  await expect(anna.getByText(/^Watching: /)).toHaveCount(0)
+  await bo.close()
+  await button(anna, 'Remove Bo').click()
+  await expect(turnHeading(anna)).toHaveText('Anna wins the game')
+
+  const front = await context.newPage()
+  await front.goto(new URL('/', link).href)
+  const form = front.getByRole('region', { name: 'Join a session' })
+  await form.getByLabel('Session code').fill(new URL(link).searchParams.get('code'))
+  await form.getByLabel('Your name').fill('Cleo')
+  await button(form, 'Join session').click()
+  await expect(front.getByText('The host removed you from watching this game while you were away. You are in the waiting list for the next game.', { exact: true })).toBeVisible()
+  await expect(anna.getByText('Next game: Cleo', { exact: true })).toBeVisible()
+  await expectEveryScreenGood(front)
+
+  // In the waiting list, that no longer holds.
+  await button(anna, 'Play again').click()
+  await expect(front.getByRole('heading', { name: 'Waiting for players' })).toBeVisible()
+  await expect(front.getByText(/removed you/)).toHaveCount(0)
 })
 
 test('someone who watches with a long name, away or not, can be removed on a screen 320 CSS pixels wide', async ({ browser, baseURL }) => {

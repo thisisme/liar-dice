@@ -305,7 +305,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     // "Play again", in the waiting list or the Game, by the key of the seat each had. `drops`
     // are the keys of those the Game dropped for being away since then: what a removal says
     // is read from it only for a key in `removals`. `unwatched` are the keys of the Observers
-    // the Host removed: not a seat they get back to watch with.
+    // the Host removed since "Play again": not a seat they get back to watch with.
     const session = {
       code: newCode(),
       players: [player],
@@ -573,6 +573,8 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     session.game = null
     session.removals.clear()
     session.drops.clear()
+    // A removal from watching was about that Game. The keys stay taken away, in `oldKeys`.
+    session.unwatched.clear()
     for (const person of everyone(session)) {
       if (!person.device.connected && person.key !== null) endSeat(session, person)
     }

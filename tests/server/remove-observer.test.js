@@ -117,6 +117,35 @@ describe('the Host removes an Observer', () => {
     expect(await reopened.open(game.code, 'f'.repeat(22), 1e9 + 1)).toMatchObject({ watching: { place: 0, unwatched: true } })
   })
 
+  test('one who was away and joins again by code once the Game is over is told why, until "Play again"', async () => {
+    const game = await startGame([FIVE_ACES], { names: ['Anna', 'Bo'], counters: 1 })
+    const [anna, bo] = game.devices
+    const { device: dilan, watching: { key } } = await watch(game, 'Dilan')
+    dilan.close()
+    await dilan.closed()
+    await Promise.all(game.devices.map(phone => phone.next('session')))
+    await hostRemoves(game, 'Dilan')
+    for (const [device, message] of [[anna, roll], [anna, announce('Five of a kind', 6)], [bo, challenge]]) {
+      device.send(message)
+      await Promise.all(game.devices.map(phone => phone.next('session')))
+    }
+
+    const page = await game.server.connect()
+    page.send(join(game.code, 'Dino', { key: 'f'.repeat(22), keys: [key], opening: 1e9 }))
+    const [again, view] = await Promise.all([page.next(), anna.next('session')])
+    expect(again).toMatchObject({ type: 'session', you: 2, unwatched: true })
+    expect(again.session.players[2]).toMatchObject({ name: 'Dino', nextGame: true })
+    expect(JSON.stringify(view)).not.toContain('unwatched')
+
+    anna.send({ type: 'play-again' })
+    const [waiting] = await Promise.all([page.next('session'), anna.next('session'), bo.next('session')])
+    expect(waiting.unwatched).toBeUndefined()
+    // The removal no longer holds in the next Game: that key gives no place, and no reason.
+    const later = await game.server.connect()
+    later.send({ type: 'open', code: game.code, keys: [], removedKeys: [key], opening: 2e9 })
+    expect(await later.next()).toEqual({ type: 'invited' })
+  })
+
   test('a removed player who watches can be removed, and then no longer watches by reopening the link', async () => {
     const game = await startGame([FIVE_ACES], { counters: 1 })
     const [anna, bo, cleo] = game.devices

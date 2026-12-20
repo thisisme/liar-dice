@@ -140,8 +140,12 @@ export default {
     // why they were not in this one if the Host removed them from it.
     nextGameText () {
       if (!this.players[this.you]?.nextGame) return ''
-      const { removed, dropped } = this.$store.state.session
-      const why = dropped ? `${DROPPED_YOU}. ` : removed ? 'The host removed you while you were away. ' : ''
+      const { removed, dropped, unwatched } = this.$store.state.session
+      const why = dropped
+        ? `${DROPPED_YOU}. `
+        : removed
+          ? 'The host removed you while you were away. '
+          : unwatched ? 'The host removed you from watching this game while you were away. ' : ''
       return `${why}You are in the waiting list for the next game.`
     },
     // An Observer has no Turn, also not once the Game is over and it is nobody's.
