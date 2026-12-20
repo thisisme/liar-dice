@@ -381,6 +381,8 @@ export default {
       news.push(...connectionNews(before.players, players, this.you).filter(text => !said.includes(text)))
       news.push(...watchingNews(before.observers, observers, this.$store.state.session.watching?.place))
       news.push(...nextGameNews(before.players, players, this.you))
+      // An Observer who is in the next Game now that this one is over.
+      if (this.nextGameText && !before.players[this.you]?.nextGame) news.push(this.nextGameText)
       return news
     },
     play (message) {

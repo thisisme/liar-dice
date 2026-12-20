@@ -89,6 +89,24 @@ test('someone who joins once the winner is named is in the waiting list of the n
   }
 })
 
+test('an Observer at the last Challenge hears that they are in the waiting list of the next Game', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [FIVE_ACES], { counters: 1 })
+  const cleo = await joinByCode(browser, link, 'Cleo')
+  await expect(cleo.getByText('Watching: Cleo (you)', { exact: true })).toBeVisible()
+
+  await boLosesAChallenge(anna, bo)
+  const yours = 'You are in the waiting list for the next game.'
+  await expect(cleo.getByText(yours, { exact: true })).toBeVisible()
+  await expect(readOut(cleo)).toContainText('Anna wins the game')
+  await expect(readOut(cleo)).toContainText(yours)
+  for (const page of [anna, bo]) await expect(readOut(page)).toContainText('Cleo joins the next game.')
+
+  // Reloading, it is on the screen but no longer news.
+  await cleo.reload()
+  await expect(cleo.getByText(yours, { exact: true })).toBeVisible()
+  await expect(readOut(cleo)).not.toContainText(yours)
+})
+
 test('a removed player who watches is seated again under their name, next to the line of their removed seat', async ({ browser, baseURL }) => {
   const { anna, phones: [, bo, cleo], link } = await startGame(browser, baseURL, [FIVE_ACES, FIVE_ACES], { names: ['Anna', 'Bo', 'Cleo'] })
   await button(anna, 'Roll the dice').click()
