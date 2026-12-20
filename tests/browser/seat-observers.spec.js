@@ -143,3 +143,38 @@ test('a removed player who watches is seated again under their name, next to the
   await expect(counters(anna).nth(3)).toContainText('Removed')
   await expect(readOut(anna)).toHaveText('Bo was removed from the game.')
 })
+
+test('a newcomer can take the seat of a player removed since they were seated, and is last in play order', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [FIVE_ACES, FIVE_ACES, FIVE_ACES])
+  const cleo = await joinByCode(browser, link, 'Cleo')
+  const dilan = await joinByCode(browser, link, 'Dilan')
+  await boLosesAChallenge(anna, bo)
+  await expect(counters(anna)).toHaveText([/Anna/, /Bo/, /Cleo/, /Dilan/])
+
+  // Cleo leaves before her Turn and is removed. Eve watches, and is seated when Dilan loses
+  // his Challenge: last in play order, where Cleo's line was.
+  await cleo.close()
+  await button(anna, 'Remove Cleo').click()
+  await expect(counters(anna).nth(2)).toContainText('Removed')
+  const eve = await joinByCode(browser, link, 'Eve')
+  await expect(eve.getByText('Watching: Eve (you)', { exact: true })).toBeVisible()
+  await button(bo, 'Roll the dice').click()
+  await bo.getByLabel('Hand', { exact: true }).selectOption('Five of a kind')
+  await button(bo, 'Announce').click()
+  await button(dilan, 'Challenge').click()
+
+  const seated = 'Eve joins the game, last in play order, with 1 counter.'
+  for (const page of [anna, bo, dilan]) {
+    await expect(page.getByText(seated, { exact: true })).toBeVisible()
+    await expect(counters(page)).toHaveText([/Anna.*3 counters/, /Bo.*2 counters/, /Dilan.*1 counter$/, /Eve.*1 counter$/])
+    await expect(readOut(page)).not.toContainText('no longer in the session')
+  }
+  await expect(counters(eve).nth(3)).toHaveText(/^\s*Eve \(you\)\s+1 counter\s*$/)
+  await expectEveryScreenGood(eve)
+
+  // Dilan starts, and Eve answers him.
+  await button(dilan, 'Roll the dice').click()
+  await dilan.getByLabel('Hand', { exact: true }).selectOption('One pair')
+  await button(dilan, 'Announce').click()
+  await expect(turnHeading(eve)).toHaveText('Your turn')
+})

@@ -16,14 +16,21 @@ function areDistinctPlaces (places) {
     places.every((place, index) => PLACES.includes(place) && places.indexOf(place) === index)
 }
 
-// One Game, from the opening roll-off. Players are numbers in play order. Each time a Round
-// is complete and the Game goes on, `newcomers` seats that many more players last in play
-// order, from the next Round: it returns how many.
-export function createGame ({ playerCount, counters: startingCounters, rollDie, newcomers = () => 0 }) {
+// One Game, from the opening roll-off. Players are numbers, their seats. Each time a Round
+// is complete and the Game goes on, `newcomers()` says how many players to seat last in play
+// order, from the next Round, and `seat` gets their seats in that order. A newcomer takes the
+// seat of a player seated and then removed since the roll-off if there is one, else a new
+// one. So the seats stay at most the opening players and nine more: eight people, and the
+// seat of a player whose removal just cancelled the Round.
+export function createGame ({ playerCount, counters: startingCounters, rollDie, newcomers = () => 0, seat = () => {} }) {
   const counters = Array(playerCount).fill(startingCounters)
   const { turn: starter, rollOff } = rollOffForFirstTurn(playerCount, rollDie)
   // The Counters of each player seated after the roll-off, by player.
   const seatedWith = new Map()
+  // The seats in play order.
+  let order = counters.map((_, player) => player)
+  // The seats of removed players.
+  const removed = new Set()
 
   let turn = starter
   // What the Turn waits for: 'roll' (the starter's throw), 'announce', or 'respond'
@@ -52,9 +59,10 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
 
   // The next player in order who has Counters.
   function playerAfter (player) {
-    do player = (player + 1) % counters.length
-    while (!isIn(player))
-    return player
+    let place = order.indexOf(player)
+    do place = (place + 1) % order.length
+    while (!isIn(order[place]))
+    return order[place]
   }
 
   // The last player with Counters, or null while the Game goes on.
@@ -65,12 +73,20 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
 
   // Seats the newcomers, each with as many Counters as the lowest count among the players
   // who still have Counters, connected or not.
+  // A removed player's seat is free once nothing on the screens names them: not the opening
+  // roll-off, nor a Round they cancelled.
   function seatNewcomers () {
     const lowest = Math.min(...counters.filter(count => count > 0))
+    const free = [...removed].filter(player => player >= playerCount && player !== cancelled).sort((a, b) => a - b)
     seated = Array.from({ length: newcomers() }, () => {
-      seatedWith.set(counters.length, lowest)
-      return counters.push(lowest) - 1
+      const player = free.length ? free.shift() : counters.length
+      removed.delete(player)
+      counters[player] = lowest
+      seatedWith.set(player, lowest)
+      order = [...order.filter(other => other !== player), player]
+      return player
     })
+    if (seated.length) seat(seated)
   }
 
   // Ends the Round and all that belongs to it. If the Game goes on, the newcomers are
@@ -167,6 +183,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
     remove (player) {
       if (phase === 'over') return { reason: 'game-over', message: 'The game is over, so nobody can be removed from it.' }
       counters[player] = 0
+      removed.add(player)
       const awaited = player === turn || (phase === 'respond' && player === announcement.player)
       if (!awaited && winner() === null) return
       cancelled = player
@@ -200,6 +217,8 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
         turn,
         phase,
         rollOff,
+        // Only once a newcomer took a removed player's seat: until then, play order is by seat.
+        ...(order.some((player, place) => player !== place) && { order }),
         ...(announcement && { announcement }),
         ...(holds && { dice: facesOf(dice) }),
         ...(faceUp.length && { faceUp }),

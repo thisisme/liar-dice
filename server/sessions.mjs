@@ -7,9 +7,6 @@ const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
 const CODE_LENGTH = 5
 // Players, including those who are out, and Observers together.
 const MAX_PEOPLE = 8
-// Seats in one Game, counting those of removed players and the Observers waiting for one, so
-// that removing a player who comes back again and again cannot make a Game grow without end.
-const MAX_SEATS = 16
 const MAX_NAME_LENGTH = 20
 // How long a Session lasts with nobody connected.
 const ABANDONED_AFTER = 60 * 60 * 1000
@@ -98,9 +95,6 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   // A Game that has no winner yet. Once it has one, those who join are players of the next.
   const inPlay = ({ game }) => Boolean(game) && game.winner() === null
 
-  // Whether the Game in progress has a seat left for one more Observer.
-  const seatLeft = session => !inPlay(session) || session.players.length + session.observers.length < MAX_SEATS
-
   // A player's Counters in the Game, or that they joined once it was over and are in the
   // next one.
   function inGame (game, index) {
@@ -164,10 +158,6 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (placesTaken(session) >= MAX_PEOPLE) {
       const counting = session.observers.length ? 'people, counting those watching' : 'players'
       refuse(device, 'session-full', `This session already has eight ${counting}.`)
-      return false
-    }
-    if (!seatLeft(session)) {
-      refuse(device, 'game-full', `This game has had ${MAX_SEATS} seats, counting players who were removed, so nobody else can join it. Join again once the host plays again.`)
       return false
     }
     const sameName = nameInUse(session, name)
@@ -343,7 +333,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     // they had, with the key of that seat, if there is a place and nobody took the name.
     const removed = removedKey(session, allKeys)
     const name = removed && session.removals.get(removed)
-    if (!removed || placesTaken(session) >= MAX_PEOPLE || !seatLeft(session) || nameInUse(session, name)) {
+    if (!removed || placesTaken(session) >= MAX_PEOPLE || nameInUse(session, name)) {
       return invite(device, session, keys, allKeys)
     }
     if (seated.has(device)) return refuseSecondSeat(device)
@@ -397,19 +387,33 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
       return refuse(device, 'invalid-counters', 'Choose a whole number from 1 to 10 for starting counters.')
     }
     session.startingCounters = counters
-    session.game = createGame({ playerCount: session.players.length, counters, rollDie, newcomers: () => seatObservers(session) })
+    session.game = createGame({
+      playerCount: session.players.length,
+      counters,
+      rollDie,
+      newcomers: () => session.observers.length,
+      seat: seats => seatObservers(session, seats)
+    })
     update(session)
   }
 
-  // When a Round is complete, every Observer becomes a player, last in play order in the
-  // order they came, with no Games won: of this Game if it goes on, or else of the next.
-  // Returns how many.
-  function seatObservers (session) {
-    const { observers } = session
-    for (const observer of observers) delete observer.wasRemoved
-    session.players.push(...observers)
+  // When a Round is complete and the Game goes on, every Observer becomes a player, in the
+  // order they came, with no Games won. Each takes the seat the Game gives them, which may be
+  // that of a removed player: last in play order either way.
+  function seatObservers (session, seats) {
+    session.observers.forEach((observer, index) => {
+      delete observer.wasRemoved
+      session.players[seats[index]] = observer
+    })
     session.observers = []
-    return observers.length
+  }
+
+  // Once the Game is over, every Observer is a player of the next one, last in the waiting
+  // list in the order they came, with no Games won.
+  function joinNextGame (session) {
+    for (const observer of session.observers) delete observer.wasRemoved
+    session.players.push(...session.observers)
+    session.observers = []
   }
 
   function play (device, message) {
@@ -428,7 +432,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     const winner = session.game.winner()
     if (winner === null) return
     session.players[winner].gamesWon++
-    seatObservers(session)
+    joinNextGame(session)
   }
 
   // The Host takes the seat of a disconnected player away for good. During a Game the

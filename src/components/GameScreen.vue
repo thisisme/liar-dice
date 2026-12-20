@@ -11,11 +11,11 @@
     <h2 id="play-order-heading" ref="playOrder" tabindex="-1">Play order</h2>
     <ol aria-labelledby="play-order-heading" class="players seats">
       <!-- By place: a removed player's name can be that of a player seated after them -->
-      <li v-for="(player, index) in seats" :key="index" :class="{ turn: index === game.turn }">
-        {{ player.name }}{{ index === you ? ' (you)' : '' }}
+      <li v-for="{ player, place } in seats" :key="place" :class="{ turn: place === game.turn }">
+        {{ player.name }}{{ place === you ? ' (you)' : '' }}
         <strong v-if="player.host" class="mark">Host</strong>
         <strong v-if="player.counters === 0" class="mark">Out</strong>
-        <strong v-if="index === game.turn" class="mark">Current turn</strong>
+        <strong v-if="place === game.turn" class="mark">Current turn</strong>
         <strong v-if="player.disconnected" class="mark">Disconnected</strong>
         <strong v-if="player.removed" class="mark">Removed</strong>
         <div class="counters">
@@ -76,9 +76,11 @@ export default {
     players () {
       return this.$store.state.session.session.players
     },
-    // The players of this Game. Those who joined once it was over come after them.
+    // The players of this Game in play order, with their places. Those who joined once it was
+    // over come after them. A newcomer can take the place of a removed player, last in order.
     seats () {
-      return this.players.filter(player => !player.nextGame)
+      const order = this.game.order ?? this.players.flatMap((player, place) => player.nextGame ? [] : [place])
+      return order.map(place => ({ player: this.players[place], place }))
     },
     nextGame () {
       return this.players.flatMap((player, place) => player.nextGame ? [{ ...player, place }] : [])

@@ -10,10 +10,11 @@ export function nextGameNews (before, players, you) {
 
 // What changed in who is in the Session, who is connected and who is Host, as sentences for
 // screen readers. None when nothing did. `before` and `players` are the players of one
-// Session, `you` is a place. During a Game a player keeps their place, and a removed player's
-// name can be that of one seated after them.
+// Session, `you` is a place. During a Game a player keeps their place, unless they were
+// removed and a newcomer took it. A removed player's name can be that of one seated later.
 export function connectionNews (before, players, you) {
-  const news = before.filter(({ name }) => !players.some(player => player.name === name))
+  // A removed player's place can be taken by a newcomer: their removal was said already.
+  const news = before.filter(({ name, removed }) => !removed && !players.some(player => player.name === name))
     .map(({ name }) => `${name} is no longer in the session.`)
   players.forEach((player, place) => {
     const was = before[place]?.name === player.name ? before[place] : before.find(({ name }) => name === player.name)

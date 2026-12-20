@@ -238,15 +238,20 @@ describe('seating Observers when a Round is complete', () => {
     expect(answer.session.players[3]).toMatchObject({ name: 'Bo', nextGame: true })
   })
 
-  test('a Game seats at most 16, counting removed players, however often a removed player comes back', async () => {
-    const table = await openTable(Array(40).fill(FIVE_ACES), { names: ['Anna', 'Bo', 'Cleo', 'Dilan'] })
+  test('a removed player who comes back again and again is always let in, and takes a free seat last in play order', async () => {
+    const table = await openTable(Array(80).fill(FIVE_ACES), { names: ['Anna', 'Bo', 'Cleo', 'Dilan'] })
     let seen = await table.act('Anna', roll)
     seen = await table.act('Anna', announce('One pair', 6))
     // Each time, the player whose Turn it is leaves and is removed, which cancels the Round
     // and seats the one removed the time before. Then they come back to watch.
-    for (;;) {
+    for (let cycle = 0; cycle < 20;) {
       const { session } = seen.Anna
-      const name = session.players[session.game.turn].name
+      const { turn, seated = [], order = session.players.map((_, place) => place) } = session.game
+      // Those seated are last in play order, and the seats never grow beyond the opening
+      // players and nine more.
+      if (seated.length) expect(order.slice(-seated.length)).toEqual(seated)
+      expect(session.players.length).toBeLessThanOrEqual(4 + 9)
+      const name = session.players[turn].name
       if (name === 'Anna') {
         await table.act('Anna', roll)
         seen = await table.act('Anna', announce('One pair', 6))
@@ -256,19 +261,19 @@ describe('seating Observers when a Round is complete', () => {
       seen = await table.act('Anna', remove(name))
       const again = await table.server.connect()
       const answer = await again.open(table.code, key)
-      if (answer.type !== 'session') {
-        expect(answer).toMatchObject({ type: 'invited', wasRemoved: true })
-        break
-      }
+      expect(answer).toMatchObject({ type: 'session', you: null, watching: { removed: true } })
       seen = Object.fromEntries(await Promise.all(Object.entries(table.phones).map(async ([other, phone]) => [other, await phone.next('session')])))
       table.phones[name] = again
+      cycle++
     }
 
+    // There is still a place for others, up to eight people.
     const { session } = seen.Anna
-    expect(session.players.length + (session.observers?.length ?? 0)).toBe(16)
     expect(session.game.phase).not.toBe('over')
-    const newcomer = await table.server.connect()
-    newcomer.send({ type: 'join', code: table.code, name: 'Zoe' })
-    expect(await newcomer.next()).toMatchObject({ type: 'error', reason: 'game-full' })
+    const people = session.players.filter(player => !player.removed).length + (session.observers?.length ?? 0)
+    for (const name of ['Zoe', 'Yan', 'Xia', 'Wim', 'Val', 'Uma', 'Tom', 'Sam'].slice(0, 8 - people)) {
+      seen = await table.join(name)
+      expect(seen[name]).toMatchObject({ type: 'session', you: null })
+    }
   })
 })
