@@ -20,7 +20,7 @@ npm run serve                     # client and game server on http://localhost:8
 
 `npm run serve` and `npm run preview` both run the game server inside Vite, at `/ws` on the same port (see `vite.config.mjs`).
 
-`npm start` is the production server (`server/start.mjs`): after `npm run build` it serves `dist`, `/ws` and a `/health` check on `PORT` (8080 by default), without Vite. `Dockerfile` builds it into a container, and `docs/deployment.md` has the owner's Coolify steps. Keep the runtime image to `server/`, `shared/`, `dist/` and the production dependencies: the server must not import anything else.
+`npm start` is the production server (`server/start.mjs`): after `npm run build` it serves `dist`, `/ws` and a `/health` check on `PORT` (8080 by default), without Vite. `Dockerfile` builds it into a container. Publishing a stable GitHub release deploys it to Coolify (`.github/workflows/deploy-release.yml`, with `scripts/`); `docs/deployment.md` has the owner's steps. Merges to `main` deploy nothing. Keep the runtime image to `server/`, `shared/`, `dist/` and the production dependencies: the server must not import anything else.
 
 ## Verification
 
@@ -29,7 +29,7 @@ A change is verified when all of these pass:
 1. `npm ci` from a checkout without `node_modules`.
 2. `npm run build`.
 3. `npx eslint .` (`npm run lint` rewrites files).
-4. `npm test`: Vitest server tests, then Playwright browser tests at phone size with the axe-core accessibility check.
+4. `npm test`: Vitest server and deployment script tests, then Playwright browser tests at phone size with the axe-core accessibility check.
 5. One Session by hand, on `npm run preview` after the build, with three separate browser profiles or private windows:
    - The first creates a Session with a name and sees "Waiting for players", a five-letter code, a link and why they need another player before they can start.
    - The second opens the link, and the third types the code on the front page; each joins with a name.
