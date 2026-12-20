@@ -123,7 +123,8 @@ export default {
     watchingText () {
       const { watching } = this.$store.state.session
       if (!watching) return ''
-      if (this.game.phase === 'over') return 'You are in the next game. You join its waiting list when the host plays again.'
+      const next = 'You are in the next game. You join its waiting list when the host plays again.'
+      if (this.game.phase === 'over') return watching.removed ? `The host removed you while you were away. ${next}` : next
       const why = watching.removed
         ? 'The host removed you while you were away, so you are watching this game.'
         : 'You are watching this game.'

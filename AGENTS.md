@@ -51,7 +51,7 @@ A change is verified when all of these pass:
    - A player other than the Host closes the page on their Turn. Only the Host can remove them. Every window then says that the Round is cancelled, shows that player as out and removed with everyone else's Counters as they were, and gives the next player the Turn. Reopening the link, the removed player watches the Game under their name, is told that the Host removed them, and every window shows them in the "Watching" line.
    - The next Round is played to a Challenge. Every window then says that the removed player joins the game last in play order with 1 counter, and shows them there under their name, after the line of their removed seat.
    - The other players close their pages too. The Host removes them one by one, and wins once nobody else has Counters.
-   - The last player removed reopens the link before the Host plays again: they are told they are in the next game, and the Host's window shows them in a "Next game" line. After "Play again" they are in the waiting list.
+   - The last player removed reopens the link before the Host plays again: they are told that the Host removed them and that they are in the next game, and the Host's window shows them in a "Next game" line. After "Play again" they are in the waiting list.
 
 Report any step you could not run, in the PR body.
 
