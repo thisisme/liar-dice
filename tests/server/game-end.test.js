@@ -217,11 +217,12 @@ test('only the Host can "Play again", and only once the Game is over', async () 
   await playRound(game, 0, 1)
   expect(await game.refused(1, playAgain)).toBe('host-required')
   expect(await game.refused(0, { ...playAgain, counters: 5 })).toBe('bad-request')
-  // Until then nobody can join and no Game can start.
+  // Until then no Game can start, and someone who joins watches.
   expect(await game.refused(0, { type: 'start', counters: 3 })).toBe('game-in-progress')
   const latecomer = await game.server.connect()
   latecomer.send({ type: 'join', code: game.code, name: 'Cleo' })
-  expect(await latecomer.next()).toMatchObject({ type: 'error', reason: 'game-in-progress' })
+  expect(await latecomer.next()).toMatchObject({ type: 'session', you: null, watching: { place: 0 } })
+  await Promise.all(game.devices.map(device => device.next('session')))
   latecomer.send(playAgain)
   expect(await latecomer.next()).toMatchObject({ type: 'error', reason: 'host-required' })
 

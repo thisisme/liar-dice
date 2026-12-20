@@ -1151,7 +1151,7 @@ test('a tab whose seat is gone does not cost a newer tab its own', async ({ brow
 
   connection.restore()
   await expect(old.getByLabel('Your name'))
-    .toHaveAccessibleDescription('You no longer have a place in this session. You can join as a new player when no game is in progress.')
+    .toHaveAccessibleDescription('You no longer have a place in this session. You can join it again as a new player.')
 
   await newer.reload()
   await expect(waitingList(newer)).toHaveText(['Anna Host', 'Bo (you)'])

@@ -219,10 +219,16 @@ test('only the Host can start by keyboard and every phone shows the Game', async
   const faceNames = rollOff => rollOff.getByRole('img').evaluateAll(images => images.map(img => img.alt))
   expect(await faceNames(boRollOff)).toEqual(await faceNames(annaRollOff))
 
+  // Someone who joins now watches.
   const cleo = await openPhone(browser, link)
   await cleo.getByLabel('Your name').fill('Cleo')
   await cleo.getByRole('button', { name: 'Join session' }).click()
-  await expect(cleo.getByRole('alert')).toHaveText('This game has already started.')
+  await expect(cleo.getByRole('heading', { name: 'Game in progress', level: 1 })).toBeFocused()
+  await expect(cleo.getByText('You are watching this game. You can play in the next one.', { exact: true })).toBeVisible()
+  await expect(cleo.getByText('Watching: Cleo (you)', { exact: true })).toBeVisible()
+  await expect(cleo.getByRole('region', { name: 'Opening roll-off' })).toHaveText(await annaRollOff.textContent())
+  for (const page of [anna, bo]) await expect(page.getByText('Watching: Cleo', { exact: true })).toBeVisible()
+  await expectFitsScreen(cleo)
   await expectAccessible(cleo)
 })
 

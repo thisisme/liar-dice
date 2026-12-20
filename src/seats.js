@@ -52,9 +52,47 @@ export function addKey (code, key) {
   return { keys, kept: saveKeys(code, keys) }
 }
 
+// For a key this page had before: it comes after those that other tabs may have saved
+// since, which are newer. Returns false if the browser did not keep it.
+export function keepKey (code, key) {
+  const keys = savedKeys(code)
+  return keys.includes(key) || saveKeys(code, [...keys, key])
+}
+
 // Leaves the keys that other tabs have saved.
 export function dropKeys (code, keys) {
   saveKeys(code, savedKeys(code).filter(saved => !keys.includes(saved)))
+}
+
+// The keys of seats in a Session that a page of this browser was told the Host took away,
+// kept apart from those of its seats. They only let a removed player watch a Game and be
+// told why, so they do not decide whether a Join that got no answer is sent again. Kept until
+// the browser has a place in the Session again.
+const removalsItemFor = code => `liars-dice-removed-${code}`
+
+export function savedRemovals (code) {
+  try {
+    const keys = JSON.parse(localStorage.getItem(removalsItemFor(code)))
+    return Array.isArray(keys) ? keys : []
+  } catch {
+    return []
+  }
+}
+
+function saveRemovals (code, keys) {
+  try {
+    if (keys.length) localStorage.setItem(removalsItemFor(code), JSON.stringify(keys))
+    else localStorage.removeItem(removalsItemFor(code))
+  } catch {}
+}
+
+export function addRemovals (code, keys) {
+  saveRemovals(code, [...new Set([...keys, ...savedRemovals(code)])])
+}
+
+// Leaves those that other tabs have saved since.
+export function dropRemovals (code, keys) {
+  saveRemovals(code, savedRemovals(code).filter(saved => !keys.includes(saved)))
 }
 
 // Numbers the pages of this browser in the order they are opened or last joined, so that

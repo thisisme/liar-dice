@@ -76,7 +76,7 @@ test('the Host cannot start with only one player', async () => {
   expect((await guest.join(code, 'Bo')).game).toBeUndefined()
 })
 
-test('starting again and joining a Game in progress are refused', async () => {
+test('starting again is refused, and someone joining a Game in progress watches it', async () => {
   const { code, players: [host] } = await openSession([[1, 1, 1, 1, 1], [6, 6, 6, 6, 6]])
   host.send({ type: 'start', counters: 1 })
   expect(await host.next()).toMatchObject({ type: 'session', session: { players: [{ counters: 1 }, { counters: 1 }] } })
@@ -86,7 +86,7 @@ test('starting again and joining a Game in progress are refused', async () => {
 
   const latecomer = await server.connect()
   latecomer.send({ type: 'join', code, name: 'Cleo' })
-  expect(await latecomer.next()).toMatchObject({ type: 'error', reason: 'game-in-progress' })
+  expect(await latecomer.next()).toMatchObject({ type: 'session', you: null, watching: { place: 0 } })
 })
 
 test('invalid starting Counters are refused without starting the Game', async () => {

@@ -5,8 +5,8 @@
 </template>
 
 <script>
-// Lets the Host remove a player who is disconnected. Nothing for anyone else, or once the
-// Game is over: "Play again" then leaves the player out.
+// Lets the Host remove a player who is disconnected. Nothing for anyone else, Observers
+// included, or once the Game is over: "Play again" then leaves the player out.
 export default {
   name: 'RemovePlayer',
   props: {
@@ -18,7 +18,7 @@ export default {
   computed: {
     offered () {
       const { session, you } = this.$store.state.session
-      return session.players[you].host && this.player.disconnected === true && session.game?.phase !== 'over'
+      return session.players[you]?.host === true && this.player.disconnected === true && session.game?.phase !== 'over'
     }
   },
   watch: {

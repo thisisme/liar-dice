@@ -25,6 +25,9 @@
       </li>
     </ol>
     <p class="form-error" role="alert">{{ removeError }}</p>
+    <p v-if="observers.length" class="watching">
+      <strong>Watching:</strong> {{ watchingText }}
+    </p>
 
     <section aria-labelledby="roll-off-heading">
       <h2 id="roll-off-heading">Opening roll-off</h2>
@@ -72,6 +75,16 @@ export default {
     you () {
       return this.$store.state.session.you
     },
+    // Those who joined the Game while it runs, in the order they came.
+    observers () {
+      return this.$store.state.session.session.observers ?? []
+    },
+    watchingText () {
+      const place = this.$store.state.session.watching?.place
+      return this.observers.map(({ name, disconnected }, index) =>
+        name + (index === place ? ' (you)' : '') + (disconnected ? ' (disconnected)' : '')
+      ).join(', ')
+    },
     removeError () {
       return this.$store.state.session.removeError?.message
     }
@@ -118,6 +131,10 @@ export default {
 .seats .turn {
   border-inline-start-color: var(--brass);
   background: rgb(214 173 85 / 14%);
+}
+
+.watching {
+  margin: 0.5rem 0 0;
 }
 
 .counters {

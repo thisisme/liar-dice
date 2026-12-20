@@ -21,6 +21,7 @@
     <p v-if="cancelledText">{{ cancelledText }}</p>
 
     <p v-if="youAreOut && game.phase !== 'over'">You are out of the game, but you can keep watching.</p>
+    <p v-if="watchingText">{{ watchingText }}</p>
 
     <p v-if="game.announcement" class="call">
       {{ nameOf(game.announcement.player) }} announced <strong>{{ announced }}</strong>.
@@ -76,7 +77,7 @@
       <p v-else>Waiting for {{ turnName }} to {{ mustChallenge ? 'challenge' : 'accept or challenge' }}.</p>
     </template>
     <template v-else>
-      <button v-if="players[you].host" type="button" @click="play({ type: 'play-again' })">Play again</button>
+      <button v-if="players[you]?.host" type="button" @click="play({ type: 'play-again' })">Play again</button>
       <p v-else>The host can start another game.</p>
     </template>
 
@@ -86,7 +87,7 @@
 
 <script>
 import { compareHands, higherAnnouncements } from '../../shared/hands.mjs'
-import { connectionNews, removedText } from '../connection-news.js'
+import { connectionNews, removedText, watchingNews } from '../connection-news.js'
 import { describeDice, describeHand } from '../hand-names.js'
 import CUP from '../assets/table/cup.svg'
 import AnnounceForm from './AnnounceForm.vue'
@@ -114,10 +115,23 @@ export default {
       return this.$store.state.session.you
     },
     youAreOut () {
-      return this.players[this.you].counters === 0
+      return this.you !== null && this.players[this.you].counters === 0
     },
+    // Why this Observer watches, and until when.
+    watchingText () {
+      const { watching } = this.$store.state.session
+      if (!watching) return ''
+      const why = watching.removed
+        ? 'The host removed you while you were away, so you are watching this game.'
+        : 'You are watching this game.'
+      return `${why} You can play in the next one.`
+    },
+    // An Observer has no Turn, also not once the Game is over and it is nobody's.
     yourTurn () {
-      return this.game.turn === this.you
+      return this.you !== null && this.game.turn === this.you
+    },
+    observers () {
+      return this.$store.state.session.session.observers ?? []
     },
     turnName () {
       return this.game.turn === null ? null : this.nameOf(this.game.turn)
@@ -248,6 +262,7 @@ export default {
         earlier: this.earlier,
         waiting: this.waiting,
         players: this.players,
+        observers: this.observers,
         counters: this.players.map(({ counters }) => counters)
       }
     },
@@ -293,6 +308,8 @@ export default {
       earlier: [],
       waiting: [],
       players: playersBefore ?? this.players.map(player => ({ ...player, disconnected: false, removed: false })),
+      // Who watches is on the screen.
+      observers: this.observers,
       counters: this.players.map(() => session.startingCounters)
     }
     // Filled in after the first render, as only changes are read out.
@@ -314,7 +331,7 @@ export default {
     },
     // What changed since `before`, an earlier `readable`, as texts for screen readers.
     newsSince (before) {
-      const { status, earlier, waiting, players, counters } = this.readable
+      const { status, earlier, waiting, players, observers, counters } = this.readable
       const loser = this.game.result?.loser
       const missed = [
         // `status` says who put the last Counter in the Pot while the result is on the screen.
@@ -338,6 +355,7 @@ export default {
       // was removed if that cancelled the Round.
       const said = played && this.cancelledText ? [...news, removedText(players[this.game.cancelled])] : news
       news.push(...connectionNews(before.players, players, this.you).filter(text => !said.includes(text)))
+      news.push(...watchingNews(before.observers, observers, this.$store.state.session.watching?.place))
       return news
     },
     play (message) {

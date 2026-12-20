@@ -5,7 +5,8 @@ import { createGame } from './game.mjs'
 // Letters only, without I and O, so a code is easy to read out and type.
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
 const CODE_LENGTH = 5
-const MAX_PLAYERS = 8
+// Players, including those who are out, and Observers together.
+const MAX_PEOPLE = 8
 const MAX_NAME_LENGTH = 20
 // How long a Session lasts with nobody connected.
 const ABANDONED_AFTER = 60 * 60 * 1000
@@ -32,6 +33,12 @@ function newPlayer (name, device, { key = newKey(), opening }, request) {
   return { name, device, opening: Number.isSafeInteger(opening) ? opening : 0, request, key, gamesWon: 0 }
 }
 
+// Someone who joined a Game in progress and watches it, as a player who is out does. They
+// have a key in the same way. `wasRemoved` if the Host removed them since "Play again".
+function newObserver (name, device, { key = newKey(), opening }, request, wasRemoved = false) {
+  return { ...newPlayer(name, device, { key, opening }, request), wasRemoved }
+}
+
 function hasOnly (message, fields) {
   return Object.keys(message).every(key => fields.includes(key))
 }
@@ -41,15 +48,18 @@ function areKeys (keys) {
   return Array.isArray(keys) && keys.every(key => typeof key === 'string')
 }
 
-function isOpenRequest ({ code, keys, opening }) {
-  return typeof code === 'string' && areKeys(keys) && Number.isSafeInteger(opening)
+// `removedKeys` are the keys of seats that a browser was told the Host took away, kept apart
+// from its other keys until it has a place in the Session again.
+function isOpenRequest ({ code, keys, removedKeys = [], opening }) {
+  return typeof code === 'string' && areKeys(keys) && areKeys(removedKeys) && Number.isSafeInteger(opening)
 }
 
 // A browser proposes the key of its seat, so that it has the key even if the answer is
-// lost. `keys` are those it already has.
-function isJoinRequest ({ code, name, key, keys = [], opening }) {
-  if (typeof code !== 'string' || typeof name !== 'string' || !areKeys(keys)) return false
-  if (key === undefined) return keys.length === 0
+// lost. `keys` are those it already has. A Join without a proposed key comes from a browser
+// with no keys at all, and its `opening`, if any, is a number like any other.
+function isJoinRequest ({ code, name, key, keys = [], removedKeys = [], opening }) {
+  if (typeof code !== 'string' || typeof name !== 'string' || !areKeys(keys) || !areKeys(removedKeys)) return false
+  if (key === undefined) return keys.length === 0 && removedKeys.length === 0 && (opening === undefined || Number.isSafeInteger(opening))
   return typeof key === 'string' && KEY.test(key) && Number.isSafeInteger(opening)
 }
 
@@ -76,7 +86,14 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     return code
   }
 
-  // The Session as one player may see it.
+  // Everyone who has a place in the Session: its players, then its Observers.
+  const everyone = ({ players, observers }) => [...players, ...observers]
+
+  // How many places are taken. A removed player has none.
+  const placesTaken = ({ players, observers }) => players.filter(player => !player.removed).length + observers.length
+
+  // The Session as one player may see it. `you` is null for an Observer: no player's
+  // place, so not that of the player who holds the dice.
   function viewFor (session, you) {
     return {
       code: session.code,
@@ -87,7 +104,10 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
         ...(player.removed ? { removed: true } : !player.device.connected && { disconnected: true }),
         ...(session.game && { counters: session.game.counters(index) })
       })),
-      ...(session.game && { startingCounters: session.startingCounters, game: session.game.viewFor(you) })
+      ...(session.observers.length && {
+        observers: session.observers.map(({ name, device }) => ({ name, ...(!device.connected && { disconnected: true }) }))
+      }),
+      ...(session.game && { startingCounters: session.startingCounters, game: session.game.viewFor(you ?? -1) })
     }
   }
 
@@ -115,34 +135,80 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     return true
   }
 
-  // The place of the player with the first of these keys that has a seat, or -1.
-  function placeWithKey ({ players }, keys) {
-    const seatKey = keys.find(key => players.some(player => player.key === key))
-    return players.findIndex(player => player.key === seatKey)
+  // Who in the Session already has this name. A removed player no longer does.
+  function nameInUse (session, name) {
+    const nameKey = sameNameKey(name)
+    return everyone(session).find(person => person.key !== null && sameNameKey(person.name) === nameKey)
+  }
+
+  // Refuses a newcomer for whom there is no place, or whose name is in use.
+  function placeFor (device, session, name) {
+    if (placesTaken(session) >= MAX_PEOPLE) {
+      const counting = session.observers.length ? 'people, counting those watching' : 'players'
+      refuse(device, 'session-full', `This session already has eight ${counting}.`)
+      return false
+    }
+    const sameName = nameInUse(session, name)
+    if (sameName) {
+      refuse(device, 'name-taken', `Someone in this session is already called ${sameName.name}. Choose another name.`)
+      return false
+    }
+    return true
+  }
+
+  // The player or Observer with the first of these keys that has a place, or undefined.
+  function personWithKey (session, keys) {
+    for (const key of keys) {
+      const person = everyone(session).find(person => person.key === key)
+      if (person) return person
+    }
+  }
+
+  // The first of these keys whose seat the Host took away since "Play again", while a Game
+  // is in progress.
+  function removedKey (session, keys) {
+    return session.game && keys.find(key => session.removals.has(key))
+  }
+
+  // Once a browser has a place again, a removal it showed no longer lets it watch: another
+  // of its pages that still has that key must not get a second place with it.
+  function retireRemovals (session, keys) {
+    keys.forEach(key => session.removals.delete(key))
   }
 
   // Takes the seat of a player away for good. Its key is kept, so that a page of theirs
-  // that comes back is told.
+  // that comes back is told, with the number of the page that last had the seat.
   function endSeat (session, player) {
-    session.oldKeys.add(player.key)
+    session.oldKeys.set(player.key, player.opening)
     player.key = null
   }
 
   // Tells a device that it has no seat, and which of its keys had one. A page sends a Join
   // that got no answer again only if it is not told so, after it opened the Session with
   // every key that Join had and the browser has since. Whatever seat the Join gave was one
-  // of those keys, so a removed player does not get another seat by it. The page forgets
-  // only those keys: no seat is ever given with them again, while another tab may have got
-  // a seat with one of the others since.
-  function invite (device, session, keys) {
+  // of those keys, so a removed player does not get another seat by it. The page puts only
+  // those keys apart, with its `removedKeys`: no seat is ever given with them again, while
+  // another tab may have got a seat with one of the others since.
+  // `wasRemoved` tells a page that still has the key of a seat the Host took away since
+  // "Play again", during a Game, that it cannot watch yet: its name was taken or there is no
+  // place. Joining with a free name lets that player watch the Game and be told why.
+  function invite (device, session, keys, removedKeys = []) {
     const takenAway = [...new Set(keys)].filter(key => session.oldKeys.has(key))
-    device.send({ type: 'invited', ...(takenAway.length && { removed: true, takenAway }) })
+    device.send({
+      type: 'invited',
+      ...(takenAway.length && { removed: true, takenAway }),
+      ...(removedKey(session, removedKeys) && { wasRemoved: true })
+    })
   }
 
-  // A player gets the Session as they may see it, and is told which player they are.
-  function sendTo (session, you) {
-    const { device, key } = session.players[you]
-    device.send({ type: 'session', session: viewFor(session, you), you, key })
+  // A player gets the Session as they may see it, and is told which player they are. An
+  // Observer is told which of them they are, and why they watch if they were removed.
+  function sendTo (session, person) {
+    const { device, key } = person
+    const you = session.players.indexOf(person)
+    if (you !== -1) return device.send({ type: 'session', session: viewFor(session, you), you, key })
+    const watching = { place: session.observers.indexOf(person), ...(person.wasRemoved && { removed: true }) }
+    device.send({ type: 'session', session: viewFor(session, null), you: null, watching, key })
   }
 
   // A Host who is not connected passes the role to the next connected player in order.
@@ -156,8 +222,8 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   function update (session) {
     session.host = passOnHost(session)
     clearTimeout(session.ending)
-    if (session.players.some(player => player.device.connected)) {
-      session.players.forEach((_, you) => sendTo(session, you))
+    if (everyone(session).some(person => person.device.connected)) {
+      everyone(session).forEach(person => sendTo(session, person))
     } else {
       session.ending = setTimeout(() => sessions.delete(session.code), ABANDONED_AFTER)
       // Does not keep a server that is stopping.
@@ -169,7 +235,10 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     const name = message.name.trim()
     if (!nameAllowed(device, name)) return
     const player = newPlayer(name, device, { opening: message.opening }, request)
-    const session = { code: newCode(), players: [player], host: player, oldKeys: new Set() }
+    // `oldKeys` are the keys of seats taken away for good, each with the number of the page
+    // that last had it. `removals` are the names of the players the Host removed since
+    // "Play again", in the waiting list or the Game, by the key of the seat each had.
+    const session = { code: newCode(), players: [player], observers: [], host: player, oldKeys: new Map(), removals: new Map() }
     sessions.set(session.code, session)
     seated.set(device, session)
     update(session)
@@ -183,25 +252,52 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (!session) {
       return refuse(device, 'unknown-session', `There is no session with the code ${code}. Check the code and try again.`)
     }
+    const keys = [message.key, ...message.keys ?? []]
+    const removedKeys = message.removedKeys ?? []
+    const allKeys = [...keys, ...removedKeys]
     // The same request again, as its answer was lost, or a browser that has a seat already.
     // That player keeps the name they first joined with.
-    const you = placeWithKey(session, [message.key, ...message.keys ?? []])
-    if (you !== -1) return takeSeat(device, session, you, message.opening, request)
+    const person = personWithKey(session, allKeys)
+    if (person) return takeSeat(device, session, person, message.opening, request, allKeys)
+    // A browser that had a seat which the Host took away since "Play again" watches the Game, and is
+    // told why.
+    const removed = removedKey(session, allKeys)
+    if (removed) {
+      if (!placeFor(device, session, name)) return
+      retireRemovals(session, allKeys)
+      return watchAfterRemoval(device, session, name, removed, message.opening, request)
+    }
     // Joining again on purpose gives a new seat, also from a browser that kept the key of
     // one that was taken away.
-    if (session.oldKeys.has(message.key)) return invite(device, session, [message.key, ...message.keys ?? []])
-    if (session.game) return refuse(device, 'game-in-progress', 'This game has already started.')
-    if (session.players.length >= MAX_PLAYERS) {
-      return refuse(device, 'session-full', 'This session already has eight players.')
+    if (session.oldKeys.has(message.key)) return invite(device, session, keys, removedKeys)
+    // A Join held up since a page of this browser, this one or a later one, had a seat that
+    // is gone now. That browser no longer has the key the Join proposed, so it could not use
+    // the place it would give. A Join on purpose comes from a later page.
+    if (session.game && allKeys.some(key => session.oldKeys.get(key) >= message.opening)) {
+      return invite(device, session, keys, removedKeys)
     }
-    const nameKey = sameNameKey(name)
-    const sameName = session.players.find(player => sameNameKey(player.name) === nameKey)
-    if (sameName) {
-      return refuse(device, 'name-taken', `Someone in this session is already called ${sameName.name}. Choose another name.`)
-    }
+    if (!placeFor(device, session, name)) return
+    retireRemovals(session, allKeys)
+    if (session.game) return watch(device, session, newObserver(name, device, message, request))
     session.players.push(newPlayer(name, device, message, request))
     seated.set(device, session)
     update(session)
+  }
+
+  // Someone watches the Game in progress from this device.
+  function watch (device, session, observer) {
+    session.observers.push(observer)
+    seated.set(device, session)
+    update(session)
+  }
+
+  // A player whom the Host removed since "Play again" watches the Game. They keep the key
+  // of the seat they had: their browser may have no other, as when it got that seat back on
+  // another connection while a Join of it was held up. It keeps that key, among its
+  // `removedKeys`, until it has a place again.
+  function watchAfterRemoval (device, session, name, key, opening, request) {
+    session.oldKeys.delete(key)
+    watch(device, session, newObserver(name, device, { key, opening }, request, true))
   }
 
   // A device opens the link of a Session: back to its seat, or else free to join.
@@ -211,28 +307,43 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (!session) {
       return refuse(device, 'session-ended', `Session ${code} has ended or does not exist. Start a new session, or check the code.`)
     }
-    const you = placeWithKey(session, message.keys)
-    if (you === -1) return invite(device, session, message.keys)
-    takeSeat(device, session, you, message.opening, request)
+    const { keys, removedKeys = [] } = message
+    const allKeys = [...keys, ...removedKeys]
+    const person = personWithKey(session, allKeys)
+    if (person) return takeSeat(device, session, person, message.opening, request, allKeys)
+    // A player whom the Host removed since "Play again" watches the Game under the name
+    // they had, with the key of that seat, if there is a place and nobody took the name.
+    const removed = removedKey(session, allKeys)
+    const name = removed && session.removals.get(removed)
+    if (!removed || placesTaken(session) >= MAX_PEOPLE || nameInUse(session, name)) {
+      return invite(device, session, keys, allKeys)
+    }
+    if (seated.has(device)) return refuseSecondSeat(device)
+    retireRemovals(session, allKeys)
+    watchAfterRemoval(device, session, name, removed, message.opening, request)
   }
 
-  // Gives the device of a player who has shown the key their seat.
-  function takeSeat (device, session, you, opening, request) {
-    const player = session.players[you]
-    if (player.device === device) return sendTo(session, you)
+  // Gives the device of a player or Observer who has shown the key their place. `keys` are
+  // all those that device showed.
+  function takeSeat (device, session, person, opening, request, keys) {
+    if (person.device === device) {
+      retireRemovals(session, keys)
+      return sendTo(session, person)
+    }
     if (seated.has(device)) return refuseSecondSeat(device)
     // An earlier page that connects again by itself leaves the seat to the latest.
-    if (opening < player.opening) return device.send({ type: 'replaced' })
+    if (opening < person.opening) return device.send({ type: 'replaced' })
     // Held up on an earlier connection of the page that has the seat, which gave that
     // connection up and needs no answer there.
-    if (opening === player.opening && request < player.request) return
-    // The player has left the device before, even if the server has not noticed yet that
+    if (opening === person.opening && request < person.request) return
+    retireRemovals(session, keys)
+    // They have left the device before, even if the server has not noticed yet that
     // its connection is lost, or it is another tab. So a Host passes the role on.
-    const before = player.device
+    const before = person.device
     before.send({ type: 'replaced' })
     before.close()
     leave(before)
-    Object.assign(player, { device, opening, request })
+    Object.assign(person, { device, opening, request })
     seated.set(device, session)
     update(session)
   }
@@ -242,7 +353,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     const session = seated.get(device)
     seated.delete(device)
     // "Play again" may have left this player out already, or the Host removed them.
-    if (session?.players.some(player => player.device === device)) update(session)
+    if (session && everyone(session).some(person => person.device === device)) update(session)
   }
 
   function start (device, { counters }) {
@@ -300,11 +411,13 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     } else {
       session.players.splice(place, 1)
     }
+    session.removals.set(player.key, player.name)
     endSeat(session, player)
     update(session)
   }
 
-  // Back to the waiting list, without the players who are no longer connected.
+  // Back to the waiting list, without the players who are no longer connected. The
+  // Observers who are connected join it last, in the order they came.
   function playAgain (device) {
     const session = seated.get(device)
     if (session?.host.device !== device) {
@@ -313,10 +426,14 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     if (!session.game) return refuse(device, 'no-game', 'The game has not started.')
     if (session.game.winner() === null) return refuse(device, 'game-in-progress', 'This game is not over yet.')
     session.game = null
-    for (const player of session.players) {
-      if (!player.device.connected && !player.removed) endSeat(session, player)
+    session.removals.clear()
+    for (const person of everyone(session)) {
+      if (!person.device.connected && person.key !== null) endSeat(session, person)
     }
-    session.players = session.players.filter(player => player.device.connected)
+    // Their reason to watch no longer holds.
+    for (const observer of session.observers) observer.wasRemoved = false
+    session.players = everyone(session).filter(person => person.device.connected)
+    session.observers = []
     update(session)
   }
 
