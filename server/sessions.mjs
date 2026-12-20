@@ -55,10 +55,11 @@ function isOpenRequest ({ code, keys, removedKeys = [], opening }) {
 }
 
 // A browser proposes the key of its seat, so that it has the key even if the answer is
-// lost. `keys` are those it already has.
+// lost. `keys` are those it already has. A Join without a proposed key comes from a browser
+// with no keys at all, and its `opening`, if any, is a number like any other.
 function isJoinRequest ({ code, name, key, keys = [], removedKeys = [], opening }) {
   if (typeof code !== 'string' || typeof name !== 'string' || !areKeys(keys) || !areKeys(removedKeys)) return false
-  if (key === undefined) return keys.length === 0
+  if (key === undefined) return keys.length === 0 && removedKeys.length === 0 && (opening === undefined || Number.isSafeInteger(opening))
   return typeof key === 'string' && KEY.test(key) && Number.isSafeInteger(opening)
 }
 

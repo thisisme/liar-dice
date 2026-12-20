@@ -106,6 +106,21 @@ describe('joining a Game in progress', () => {
     expect(await newcomer.next()).toMatchObject({ type: 'error', reason: 'name-reserved' })
   })
 
+  test('a malformed Join without a proposed key is refused, and the Game goes on for everyone', async () => {
+    const game = await startGame([])
+    const device = await game.server.connect()
+    // A value that cannot be compared with a number throws if the server tries.
+    const crafted = { valueOf: 1, toString: 1 }
+    for (const more of [{ opening: crafted }, { opening: 'x' }, { opening: 1.5 }, { removedKeys: ['b'.repeat(22)] }]) {
+      device.send(join(game.code, 'Dilan', more))
+      expect(await device.next()).toMatchObject({ type: 'error', reason: 'bad-request' })
+    }
+
+    const { watching, views } = await watchGame(game)
+    expect(watching).toMatchObject({ type: 'session', you: null })
+    for (const { session } of views) expect(session.observers).toEqual([{ name: 'Dilan' }])
+  })
+
   test('players and Observers together are never more than eight, and a removed player has no place', async () => {
     const game = await startGame([], { names: ['Anna', 'Bo', 'Cleo', 'Dilan', 'Ebba', 'Filip'] })
     await watchGame(game, 'Gunn')
