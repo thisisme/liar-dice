@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest a change or addition to the game.
+labels: ["needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to be able to do?
+      description: Describe what you were trying to do while playing, or what is missing.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What do you have in mind?
+      description: How you think it could work. Leave empty if you only know the problem.
+    validations:
+      required: false
