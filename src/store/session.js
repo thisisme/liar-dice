@@ -109,10 +109,13 @@ export default {
     // This device's place in play order, or null for an Observer.
     you: null,
     // For an Observer: { place } among the Observers, and `removed` if the Host removed them
-    // since "Play again" (from this Game or the waiting list before it). Otherwise null.
+    // since "Play again" (from this Game or the waiting list before it), with `dropped` if the
+    // Game dropped them for being away. Otherwise null.
     watching: null,
-    // True for a player who joined a Game that was over after the Host removed them from it.
+    // True for a player who joined a Game that was over after the Host removed them from it,
+    // and `dropped` too if the Game dropped them for being away.
     removed: false,
+    dropped: false,
     // What gets this device its seat back, the latest first. Read once: a key that another
     // tab saves later is for a seat of that tab.
     keys: savedKeys(codeFromLink()),
@@ -161,7 +164,7 @@ export default {
       state.removing = state.removing.filter(removal => removal.id !== id)
       if (message) state.removeError = { name, message }
     },
-    session (state, { session, you, watching = null, removed = false, key, answered }) {
+    session (state, { session, you, watching = null, removed = false, dropped = false, key, answered }) {
       state.opening = false
       state.playersBefore = state.session?.players ?? null
       state.session = session
@@ -169,6 +172,7 @@ export default {
       state.you = you
       state.watching = watching
       state.removed = removed
+      state.dropped = dropped
       state.keys = [key]
       // The reason holds only while that player is there. A removed player's name can be
       // that of a player seated since.
@@ -195,6 +199,7 @@ export default {
       state.you = null
       state.watching = null
       state.removed = false
+      state.dropped = false
       state.keys = []
       if (error) state.error = { form: 'join-link', ...error }
     },
@@ -234,6 +239,7 @@ export default {
       state.you = null
       state.watching = null
       state.removed = false
+      state.dropped = false
     }
   },
   actions: {

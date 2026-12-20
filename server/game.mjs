@@ -20,10 +20,13 @@ function areDistinctPlaces (places) {
 // is complete and the Game goes on, `newcomers()` says how many players to seat last in play
 // order, from the next Round, and `seat` gets their seats in that order. A newcomer takes the
 // seat of a player seated and then removed since the roll-off if there is one, else a new
-// one. So the seats stay at most the opening players and eleven more: eight people, the
-// seat of a player whose removal just cancelled the Round, and the two that the result of
-// the last Challenge names.
-export function createGame ({ playerCount, counters: startingCounters, rollDie, newcomers = () => 0, seat = () => {} }) {
+// one. So the seats stay at most the opening players and eight people more, besides those
+// that the screens still name: the seat of a player whose removal just cancelled the Round,
+// the two that the result of the last Challenge names, and those dropped when it was
+// complete.
+// Each time a Round is complete, before anything else, `absent()` says which players have
+// been away for too long, and `drop` gets their seats: they are out, as if removed.
+export function createGame ({ playerCount, counters: startingCounters, rollDie, newcomers = () => 0, seat = () => {}, absent = () => [], drop = () => {} }) {
   const counters = Array(playerCount).fill(startingCounters)
   const { turn: starter, rollOff } = rollOffForFirstTurn(playerCount, rollDie)
   // The Counters of each player seated after the roll-off, by player.
@@ -55,6 +58,10 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
   let cancelled = null
   // The players seated when the last Round was complete, until the next starter rolls.
   let seated = []
+  // The players dropped when the last Round was complete, until the next starter rolls.
+  let dropped = []
+  // How many Rounds are complete.
+  let rounds = 0
 
   const isIn = player => counters[player] > 0
 
@@ -78,7 +85,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
   // roll-off, a Round they cancelled, nor the result of the last Challenge.
   function seatNewcomers () {
     const lowest = Math.min(...counters.filter(count => count > 0))
-    const named = new Set([cancelled, ...(result ? [result.announcement.player, result.challenger] : [])])
+    const named = new Set([cancelled, ...dropped, ...(result ? [result.announcement.player, result.challenger] : [])])
     const free = [...removed].filter(player => player >= playerCount && !named.has(player)).sort((a, b) => a - b)
     seated = Array.from({ length: newcomers() }, () => {
       const player = free.length ? free.shift() : counters.length
@@ -91,13 +98,30 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
     if (seated.length) seat(seated)
   }
 
-  // Ends the Round and all that belongs to it. If the Game goes on, the newcomers are
-  // seated, and `nextStarter()` says who starts the next Round.
+  // Puts these players out for good. Nobody loses a Counter for that.
+  function putOut (players) {
+    for (const player of players) {
+      counters[player] = 0
+      removed.add(player)
+    }
+  }
+
+  // Ends the Round and all that belongs to it. Unless that made a winner, the players away
+  // for too long are dropped first, so that none of them starts the next Round nor counts
+  // for the newcomers' Counters. If the Game goes on, the newcomers are seated, and
+  // `nextStarter()` says who starts the next Round.
   function endRound (nextStarter) {
     announcement = null
     dice = null
     rerolls = []
     holder = null
+    rounds++
+    // Once there is a winner, nobody is dropped from the Game.
+    if (winner() === null) {
+      dropped = absent().filter(player => !removed.has(player))
+      putOut(dropped)
+      if (dropped.length) drop(dropped)
+    }
     const over = winner() !== null
     if (!over) seatNewcomers()
     turn = over ? null : nextStarter()
@@ -126,6 +150,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
       result = null
       cancelled = null
       seated = []
+      dropped = []
       phase = 'announce'
     },
 
@@ -184,8 +209,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
     // cancelled if it cannot go on without them. Nobody loses a Counter for that.
     remove (player) {
       if (phase === 'over') return { reason: 'game-over', message: 'The game is over, so nobody can be removed from it.' }
-      counters[player] = 0
-      removed.add(player)
+      putOut([player])
       const awaited = player === turn || (phase === 'respond' && player === announcement.player)
       if (!awaited && winner() === null) return
       cancelled = player
@@ -194,6 +218,11 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
 
     counters (player) {
       return counters[player]
+    },
+
+    // How many Rounds are complete: the number of the Round in progress, from 0.
+    round () {
+      return rounds
     },
 
     // The seats in play order, removed ones included.
@@ -239,6 +268,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
         ...(result && { result }),
         ...(cancelled !== null && { cancelled }),
         ...(seated.length && { seated }),
+        ...(dropped.length && { dropped }),
         ...(phase === 'over' && { winner: winner() })
       }
     }

@@ -17,7 +17,7 @@
         <strong v-if="player.counters === 0" class="mark">Out</strong>
         <strong v-if="place === game.turn" class="mark">Current turn</strong>
         <strong v-if="player.disconnected" class="mark">Disconnected</strong>
-        <strong v-if="player.removed" class="mark">Removed</strong>
+        <strong v-if="player.removed" class="mark">{{ player.dropped ? 'Dropped' : 'Removed' }}</strong>
         <div class="counters">
           <CounterStack v-if="player.counters" :count="player.counters" />
           {{ player.counters }} {{ player.counters === 1 ? 'counter' : 'counters' }}

@@ -1,4 +1,6 @@
-export const removedText = ({ name }) => `${name} was removed from the game.`
+// Why a player is out for good: the Host removed them, or they were dropped for being away.
+export const removedText = ({ name, dropped }) =>
+  dropped ? `${name} was dropped from the game after being away for a whole round.` : `${name} was removed from the game.`
 
 // Who joined the next Game since `before`, once this one is over, as sentences for screen
 // readers. Players keep their places, and those who join come last.
