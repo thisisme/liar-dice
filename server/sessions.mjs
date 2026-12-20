@@ -214,6 +214,8 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
   // of those keys, so a removed player does not get another seat by it. The page puts only
   // those keys apart, with its `removedKeys`: no seat is ever given with them again, while
   // another tab may have got a seat with one of the others since.
+  // `watched` tells it that the Host removed it from watching a Game, by one of those keys or
+  // of its `removedKeys`, which it keeps until it has a place again.
   // `wasRemoved` tells a page that still has the key of a seat the Host took away since
   // "Play again", during a Game, that it cannot watch yet: its name was taken or there is no
   // place. Joining with a free name lets that player watch the Game and be told why.
@@ -222,6 +224,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     device.send({
       type: 'invited',
       ...(takenAway.length && { removed: true, takenAway }),
+      ...([...keys, ...removedKeys].some(key => session.unwatched.has(key)) && { watched: true }),
       ...(removedKey(session, removedKeys) && { wasRemoved: true })
     })
   }
@@ -296,8 +299,18 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     // that last had it. `removals` are the names of the players the Host removed since
     // "Play again", in the waiting list or the Game, by the key of the seat each had. `drops`
     // are the keys of those the Game dropped for being away since then: what a removal says
-    // is read from it only for a key in `removals`.
-    const session = { code: newCode(), players: [player], observers: [], host: player, oldKeys: new Map(), removals: new Map(), drops: new Set() }
+    // is read from it only for a key in `removals`. `unwatched` are the keys of the Observers
+    // the Host removed: not a seat they get back to watch with.
+    const session = {
+      code: newCode(),
+      players: [player],
+      observers: [],
+      host: player,
+      oldKeys: new Map(),
+      removals: new Map(),
+      drops: new Set(),
+      unwatched: new Set()
+    }
     sessions.set(session.code, session)
     seated.set(device, session)
     update(session)
@@ -508,6 +521,27 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     update(session)
   }
 
+  // The Host takes the place of an Observer away for good, connected or not, so that a
+  // removed player cannot keep coming back. Its key no longer gives them a place: they can
+  // join again with a name, as anyone new. A device that is still connected is told at once.
+  function removeObserver (device, { name }) {
+    const session = seated.get(device)
+    if (session?.host.device !== device) {
+      return refuse(device, 'host-required', 'Only the host can remove someone who is watching.')
+    }
+    const observer = session.observers.find(observer => observer.name === name)
+    if (!observer) return refuse(device, 'unknown-observer', `${name} is not watching this game.`)
+    session.observers.splice(session.observers.indexOf(observer), 1)
+    session.unwatched.add(observer.key)
+    const { key } = observer
+    endSeat(session, observer)
+    if (seated.get(observer.device) === session) {
+      seated.delete(observer.device)
+      invite(observer.device, session, [key])
+    }
+    update(session)
+  }
+
   // A player the Game put out for good, as the Host removed them or they were `dropped` for
   // being away, keeps their place in the list until it is over, without Games won. The
   // scoreboard no longer shows them.
@@ -562,6 +596,8 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
         start(device, message)
       } else if (message?.type === 'remove' && typeof message.name === 'string' && hasOnly(message, ['type', 'name'])) {
         remove(device, message)
+      } else if (message?.type === 'remove-observer' && typeof message.name === 'string' && hasOnly(message, ['type', 'name'])) {
+        removeObserver(device, message)
       } else if (message?.type === 'play-again' && hasOnly(message, ['type'])) {
         playAgain(device)
       } else if (typeof message?.type === 'string' && Object.hasOwn(GAME_MESSAGES, message.type) && hasOnly(message, GAME_MESSAGES[message.type])) {

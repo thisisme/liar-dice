@@ -1,16 +1,18 @@
 <template>
-  <button v-if="offered" ref="button" type="button" @click="$store.dispatch('session/remove', player.name)">
-    Remove {{ player.name }}
+  <button v-if="offered" ref="button" type="button" @click="remove">
+    Remove {{ player.name }}{{ watching ? ' from watching' : '' }}
   </button>
 </template>
 
 <script>
-// Lets the Host remove a player who is disconnected. Nothing for anyone else, Observers
-// included, or once the Game is over: "Play again" then leaves the player out.
+// Lets the Host remove a player who is disconnected, or an Observer, connected or not, who is
+// `watching`. Nothing for anyone else, Observers included, or once the Game is over: "Play
+// again" then leaves the player out.
 export default {
   name: 'RemovePlayer',
   props: {
-    player: { type: Object, required: true }
+    player: { type: Object, required: true },
+    watching: { type: Boolean, default: false }
   },
   // The button goes while it has focus, so the screen has to move focus on. The whole
   // screen can be going too.
@@ -18,7 +20,7 @@ export default {
   computed: {
     offered () {
       const { session, you } = this.$store.state.session
-      return session.players[you]?.host === true && this.player.disconnected === true && session.game?.phase !== 'over'
+      return session.players[you]?.host === true && (this.watching || this.player.disconnected === true) && session.game?.phase !== 'over'
     }
   },
   watch: {
@@ -29,6 +31,9 @@ export default {
     this.passFocusOn()
   },
   methods: {
+    remove () {
+      this.$store.dispatch(this.watching ? 'session/removeObserver' : 'session/remove', this.player.name)
+    },
     passFocusOn () {
       if (this.$refs.button && this.$refs.button === document.activeElement) this.$emit('focus-lost')
     }

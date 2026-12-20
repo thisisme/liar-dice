@@ -1,0 +1,138 @@
+import { describe, expect, test } from 'vitest'
+import { announce, challenge, FIVE_ACES, roll, startGame } from './game-table.js'
+
+const removeObserver = name => ({ type: 'remove-observer', name })
+const join = (code, name, more) => ({ type: 'join', code, name, ...more })
+const observerNames = ({ session }) => (session.observers ?? []).map(({ name }) => name)
+
+// Someone joins the Game of Anna, Bo and Cleo while it runs, and every player sees it.
+async function watch (game, name) {
+  const device = await game.server.connect()
+  device.send(join(game.code, name))
+  const [watching] = await Promise.all([device.next(), ...game.devices.map(phone => phone.next('session'))])
+  return { device, watching }
+}
+
+// The Host removes an Observer. Resolves with what each player then sees.
+async function hostRemoves (game, name) {
+  game.devices[0].send(removeObserver(name))
+  return Promise.all(game.devices.map(phone => phone.next('session')))
+}
+
+describe('the Host removes an Observer', () => {
+  test('only the Host can, and only someone who watches', async () => {
+    const game = await startGame([])
+    const { device: dilan } = await watch(game, 'Dilan')
+    const [anna, bo] = game.devices
+
+    for (const device of [bo, dilan]) {
+      device.send(removeObserver('Dilan'))
+      expect(await device.next()).toMatchObject({ type: 'error', reason: 'host-required', message: 'Only the host can remove someone who is watching.' })
+    }
+    for (const name of ['Nobody', 'Bo']) {
+      anna.send(removeObserver(name))
+      expect(await anna.next()).toMatchObject({ type: 'error', reason: 'unknown-observer', message: `${name} is not watching this game.` })
+    }
+    for (const message of [{ type: 'remove-observer' }, { type: 'remove-observer', name: 3 }, { ...removeObserver('Dilan'), extra: 1 }]) {
+      anna.send(message)
+      expect(await anna.next()).toMatchObject({ type: 'error', reason: 'bad-request' })
+    }
+    // Dilan still watches, so the Host can remove them.
+    anna.send(removeObserver('Dilan'))
+    const [view] = await Promise.all(game.devices.map(phone => phone.next('session')))
+    expect(observerNames(view)).toEqual([])
+  })
+
+  test('one who is connected is told why at once, and leaves the Watching line on every device', async () => {
+    const game = await startGame([])
+    const { device: dilan, watching } = await watch(game, 'Dilan')
+    await watch(game, 'Ebba')
+    await dilan.next('session')
+
+    const views = await hostRemoves(game, 'Dilan')
+    for (const view of views) {
+      expect(observerNames(view)).toEqual(['Ebba'])
+      expect(view.session.players.map(({ name }) => name)).toEqual(['Anna', 'Bo', 'Cleo'])
+    }
+    expect(await dilan.next()).toEqual({ type: 'invited', removed: true, takenAway: [watching.key], watched: true })
+
+    // That page can join again at once, as a newcomer, under any free name.
+    dilan.send(join(game.code, 'Dilan', { key: 'd'.repeat(22), keys: [], removedKeys: [watching.key], opening: 1e9 }))
+    const again = await dilan.next()
+    expect(again).toMatchObject({ type: 'session', you: null, key: 'd'.repeat(22), watching: { place: 1 } })
+    expect(again.watching.removed).toBeUndefined()
+    expect(observerNames(again)).toEqual(['Ebba', 'Dilan'])
+  })
+
+  test('reopening the link afterwards is told why, and starts them as a new Observer, whom the Host can remove again', async () => {
+    const game = await startGame([])
+    const { device: dilan, watching: { key } } = await watch(game, 'Dilan')
+    dilan.close()
+    await dilan.closed()
+    await Promise.all(game.devices.map(phone => phone.next('session')))
+    const views = await hostRemoves(game, 'Dilan')
+    for (const view of views) expect(observerNames(view)).toEqual([])
+
+    const page = await game.server.connect()
+    expect(await page.open(game.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [key], watched: true })
+    // The browser puts the key apart: it no longer gives them a place to watch, but tells why.
+    page.send({ type: 'open', code: game.code, keys: [], removedKeys: [key], opening: 1e9 })
+    expect(await page.next()).toEqual({ type: 'invited', watched: true })
+    page.send(join(game.code, 'Dino', { key: 'e'.repeat(22), keys: [], removedKeys: [key], opening: 1e9 }))
+    const again = await page.next()
+    expect(again).toMatchObject({ type: 'session', you: null, watching: { place: 0 } })
+    expect(again.watching.removed).toBeUndefined()
+    await Promise.all(game.devices.map(phone => phone.next('session')))
+
+    const [view] = await hostRemoves(game, 'Dino')
+    expect(observerNames(view)).toEqual([])
+    expect(await page.next()).toEqual({ type: 'invited', removed: true, takenAway: ['e'.repeat(22)], watched: true })
+  })
+
+  test('a removed player who watches can be removed, and then no longer watches by reopening the link', async () => {
+    const game = await startGame([FIVE_ACES], { counters: 1 })
+    const [anna, bo, cleo] = game.devices
+    const key = cleo.key
+    cleo.close()
+    await cleo.closed()
+    await Promise.all([anna.next('session'), bo.next('session')])
+    anna.send({ type: 'remove', name: 'Cleo' })
+    await Promise.all([anna.next('session'), bo.next('session')])
+    const back = await game.server.connect()
+    expect(await back.open(game.code, key)).toMatchObject({ watching: { place: 0, removed: true } })
+    game.devices = [anna, bo]
+    await Promise.all(game.devices.map(phone => phone.next('session')))
+
+    const [view] = await hostRemoves(game, 'Cleo')
+    expect(observerNames(view)).toEqual([])
+    // The removed player keeps their line in the play order until the Game is over.
+    expect(view.session.players[2]).toMatchObject({ name: 'Cleo', removed: true })
+    expect(await back.next()).toEqual({ type: 'invited', removed: true, takenAway: [key], watched: true })
+
+    const page = await game.server.connect()
+    expect(await page.open(game.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [key], watched: true })
+  })
+
+  test('someone seated since is a player, whom removing an Observer does not touch', async () => {
+    const game = await startGame([FIVE_ACES])
+    await watch(game, 'Dilan')
+    const [anna, bo] = game.devices
+    for (const [device, message] of [[anna, roll], [anna, announce('Five of a kind', 6)], [bo, challenge]]) {
+      device.send(message)
+      await Promise.all(game.devices.map(phone => phone.next('session')))
+    }
+
+    anna.send(removeObserver('Dilan'))
+    expect(await anna.next()).toMatchObject({ type: 'error', reason: 'unknown-observer' })
+  })
+
+  test('frees a place in a Session of eight', async () => {
+    const game = await startGame([], { names: ['Anna', 'Bo', 'Cleo', 'Dilan', 'Ebba', 'Filip'] })
+    await watch(game, 'Gunn')
+    await watch(game, 'Hedda')
+    await hostRemoves(game, 'Gunn')
+
+    const { watching } = await watch(game, 'Ines')
+    expect(observerNames(watching)).toEqual(['Hedda', 'Ines'])
+  })
+})
