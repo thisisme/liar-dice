@@ -19,6 +19,7 @@
     </div>
 
     <p v-if="cancelledText">{{ cancelledText }}</p>
+    <p v-if="seatedText">{{ seatedText }}</p>
 
     <p v-if="youAreOut && game.phase !== 'over'">You are out of the game, but you can keep watching.</p>
     <p v-if="watchingText">{{ watchingText }}</p>
@@ -117,14 +118,16 @@ export default {
     youAreOut () {
       return this.you !== null && this.players[this.you].counters === 0
     },
-    // Why this Observer watches, and until when.
+    // Why this Observer watches, and until when. Once the Game is over, they are in the
+    // next one.
     watchingText () {
       const { watching } = this.$store.state.session
       if (!watching) return ''
+      if (this.game.phase === 'over') return 'You are in the next game. You join its waiting list when the host plays again.'
       const why = watching.removed
         ? 'The host removed you while you were away, so you are watching this game.'
         : 'You are watching this game.'
-      return `${why} You can play in the next one.`
+      return `${why} You join it, last in play order, when the round in progress is complete.`
     },
     // An Observer has no Turn, also not once the Game is over and it is nobody's.
     yourTurn () {
@@ -208,6 +211,19 @@ export default {
       const { cancelled } = this.game
       return cancelled === undefined ? '' : `${removedText(this.players[cancelled])} The round is cancelled, and nobody loses a counter for it.`
     },
+    // Empty unless Observers were seated when the last Round was complete, until the next
+    // starter rolls. They all have the same Counters.
+    seatedText () {
+      const { seated = [] } = this.game
+      if (!seated.length) return ''
+      const youToo = seated.includes(this.you)
+      const names = [...(youToo ? ['You'] : []), ...seated.filter(player => player !== this.you).map(this.nameOf)]
+      const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+      const join = names.length === 1 && !youToo ? 'joins' : 'join'
+      const { seatedWith } = this.players[seated[0]]
+      const each = names.length > 1 ? ' each' : ''
+      return `${who} ${join} the game, last in play order, with ${seatedWith} ${seatedWith === 1 ? 'counter' : 'counters'}${each}.`
+    },
     winnerText () {
       return `${this.nameOf(this.game.winner)} wins the game`
     },
@@ -220,7 +236,7 @@ export default {
       if (phase === 'roll' || phase === 'over') {
         const outcome = result ? [this.challengeText, this.shownText, this.lossText, this.outText] : []
         const then = phase === 'over' ? `${this.winnerText}.` : next + (this.yourTurn ? ' Roll the dice.' : '')
-        return [...outcome, this.cancelledText, then].filter(Boolean).join(' ')
+        return [...outcome, this.cancelledText, this.seatedText, then].filter(Boolean).join(' ')
       }
       if (phase === 'announce' && rerolls) {
         // The count also makes every text differ from the last, so that each is read out.
@@ -300,8 +316,9 @@ export default {
   },
   mounted () {
     // This player may have been away since before the Game started, so compare with its
-    // start: everyone was there with all their Counters. Who was connected then and who
-    // was Host is known only if this page showed the waiting list.
+    // start: everyone was there with all their Counters, or those they were seated with.
+    // Who was connected then and who was Host is known only if this page showed the
+    // waiting list.
     const { session, playersBefore } = this.$store.state.session
     const start = {
       status: '',
@@ -310,7 +327,8 @@ export default {
       players: playersBefore ?? this.players.map(player => ({ ...player, disconnected: false, removed: false })),
       // Who watches is on the screen.
       observers: this.observers,
-      counters: this.players.map(() => session.startingCounters)
+      // Players seated during the Game had fewer.
+      counters: this.players.map(({ seatedWith }) => seatedWith ?? session.startingCounters)
     }
     // Filled in after the first render, as only changes are read out.
     this.$nextTick(() => { this.status = this.newsSince(start).join(' ') })
@@ -355,7 +373,7 @@ export default {
       // was removed if that cancelled the Round.
       const said = played && this.cancelledText ? [...news, removedText(players[this.game.cancelled])] : news
       news.push(...connectionNews(before.players, players, this.you).filter(text => !said.includes(text)))
-      news.push(...watchingNews(before.observers, observers, this.$store.state.session.watching?.place))
+      news.push(...watchingNews(before.observers, observers, this.$store.state.session.watching?.place, this.game.phase === 'over'))
       return news
     },
     play (message) {

@@ -1,0 +1,125 @@
+import { expect } from '@playwright/test'
+import { openPhone, test } from './phones.js'
+import { button, counters, expectEveryScreenGood, FIVE_ACES, readOut, startGame, stopServer, turnHeading } from './game-table.js'
+
+test.afterEach(stopServer)
+
+const waitingList = page => page.getByRole('list', { name: 'Players' }).getByRole('listitem')
+
+async function joinByCode (browser, link, name) {
+  const page = await openPhone(browser, new URL('/', link).href)
+  const form = page.getByRole('region', { name: 'Join a session' })
+  await form.getByLabel('Session code').fill(new URL(link).searchParams.get('code'))
+  await form.getByLabel('Your name').fill(name)
+  await button(page, 'Join session').click()
+  return page
+}
+
+// Anna announces a Five of a kind that the dice beat, and Bo Challenges it.
+async function boLosesAChallenge (anna, bo) {
+  await button(anna, 'Roll the dice').click()
+  await anna.getByLabel('Hand', { exact: true }).selectOption('Five of a kind')
+  await button(anna, 'Announce').click()
+  await button(bo, 'Challenge').click()
+}
+
+test('an Observer is seated last with the lowest count once the Round is complete, and plays from the next one', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [FIVE_ACES, FIVE_ACES])
+  const cleo = await joinByCode(browser, link, 'Cleo')
+  await expect(cleo.getByText('Watching: Cleo (you)', { exact: true })).toBeVisible()
+
+  await boLosesAChallenge(anna, bo)
+  const seated = 'Cleo joins the game, last in play order, with 2 counters.'
+  for (const page of [anna, bo]) {
+    await expect(page.getByText(seated, { exact: true })).toBeVisible()
+    await expect(readOut(page)).toContainText(seated)
+  }
+  const yours = 'You join the game, last in play order, with 2 counters.'
+  await expect(cleo.getByText(yours, { exact: true })).toBeVisible()
+  await expect(readOut(cleo)).toContainText(yours)
+  await expect(readOut(cleo)).toContainText("Bo's turn.")
+  for (const page of [anna, bo, cleo]) {
+    await expect(counters(page)).toHaveCount(3)
+    await expect(page.getByText(/^Watching:/)).toHaveCount(0)
+  }
+  await expect(counters(cleo).nth(2)).toHaveText(/^\s*Cleo \(you\)\s+2 counters\s*$/)
+  await expect(counters(anna)).toHaveText([/Anna.*3 counters/, /Bo.*2 counters/, /Cleo.*2 counters/])
+  await expect(cleo.getByText(/You are watching/)).toHaveCount(0)
+  await expectEveryScreenGood(cleo)
+
+  // Reloading, the counts are as they were, with no news of Counters lost.
+  await cleo.reload()
+  await expect(counters(cleo).nth(2)).toContainText('2 counters')
+  await expect(readOut(cleo)).toContainText(yours)
+  await expect(readOut(cleo)).not.toContainText('now has')
+
+  // The next Round: Cleo answers Bo, and the line about joining is gone.
+  await button(bo, 'Roll the dice').click()
+  await expect(anna.getByText(seated)).toHaveCount(0)
+  await bo.getByLabel('Hand', { exact: true }).selectOption('One pair')
+  await button(bo, 'Announce').click()
+  await expect(turnHeading(cleo)).toHaveText('Your turn')
+  await button(cleo, 'Challenge').click()
+  await expect(counters(anna)).toHaveText([/Anna.*3 counters/, /Bo.*2 counters/, /Cleo.*1 counter$/])
+})
+
+test('someone who joins once the winner is named is in the next Game, and joins its waiting list with "Play again"', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [FIVE_ACES], { counters: 1 })
+  await boLosesAChallenge(anna, bo)
+  await expect(turnHeading(anna)).toHaveText('Anna wins the game')
+
+  const cleo = await joinByCode(browser, link, 'Cleo')
+  await expect(cleo.getByRole('heading', { name: 'Game over', level: 1 })).toBeFocused()
+  await expect(cleo.getByText('You are in the next game. You join its waiting list when the host plays again.', { exact: true })).toBeVisible()
+  await expect(cleo.getByText('Next game: Cleo (you)', { exact: true })).toBeVisible()
+  // Not on the scoreboard until then.
+  await expect(cleo.getByRole('table', { name: 'Scoreboard' }).getByRole('row')).toHaveCount(3)
+  for (const page of [anna, bo]) {
+    await expect(page.getByText('Next game: Cleo', { exact: true })).toBeVisible()
+    await expect(readOut(page)).toHaveText('Cleo joins the next game.')
+  }
+  await expectEveryScreenGood(cleo, anna)
+
+  await button(anna, 'Play again').click()
+  for (const page of [anna, bo, cleo]) {
+    await expect(waitingList(page)).toHaveCount(3)
+    await expect(waitingList(page).nth(2)).toContainText('Cleo')
+  }
+})
+
+test('a removed player who watches is seated again under their name, next to the line of their removed seat', async ({ browser, baseURL }) => {
+  const { anna, phones: [, bo, cleo], link } = await startGame(browser, baseURL, [FIVE_ACES, FIVE_ACES], { names: ['Anna', 'Bo', 'Cleo'] })
+  await button(anna, 'Roll the dice').click()
+  await anna.getByLabel('Hand', { exact: true }).selectOption('One pair')
+  await button(anna, 'Announce').click()
+  // Bo leaves on his Turn, so removing him cancels the Round.
+  const context = bo.context()
+  await bo.close()
+  await button(anna, 'Remove Bo').click()
+  await expect(counters(anna).nth(1)).toContainText('Removed')
+  const again = await context.newPage()
+  await again.goto(link)
+  await expect(again.getByText('Watching: Bo (you)', { exact: true })).toBeVisible()
+
+  // Cleo starts after the cancelled Round, and Anna loses her Challenge.
+  await button(cleo, 'Roll the dice').click()
+  await cleo.getByLabel('Hand', { exact: true }).selectOption('Five of a kind')
+  await button(cleo, 'Announce').click()
+  await button(anna, 'Challenge').click()
+
+  await expect(again.getByText('You join the game, last in play order, with 2 counters.', { exact: true })).toBeVisible()
+  await expect(counters(again)).toHaveText([/Anna.*2 counters/, /Bo.*Out.*Removed.*0 counters/, /Cleo.*3 counters/, /Bo \(you\).*2 counters/])
+  for (const page of [anna, cleo]) {
+    await expect(page.getByText('Bo joins the game, last in play order, with 2 counters.', { exact: true })).toBeVisible()
+    await expect(counters(page).nth(3)).toHaveText(/^\s*Bo\s+2 counters\s*$/)
+  }
+  await expectEveryScreenGood(again, anna)
+
+  // The Host can remove the Bo who is seated now, once away. The news names them once.
+  await again.close()
+  await expect(counters(anna).nth(3)).toContainText('Disconnected')
+  await expect(readOut(anna)).toHaveText('Bo is disconnected.')
+  await button(anna, 'Remove Bo').click()
+  await expect(counters(anna).nth(3)).toContainText('Removed')
+  await expect(readOut(anna)).toHaveText('Bo was removed from the game.')
+})

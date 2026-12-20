@@ -16,10 +16,14 @@ function areDistinctPlaces (places) {
     places.every((place, index) => PLACES.includes(place) && places.indexOf(place) === index)
 }
 
-// One Game, from the opening roll-off. Players are numbers in play order.
-export function createGame ({ playerCount, counters: startingCounters, rollDie }) {
+// One Game, from the opening roll-off. Players are numbers in play order. Each time a Round
+// is complete and the Game goes on, `newcomers` seats that many more players last in play
+// order, from the next Round: it returns how many.
+export function createGame ({ playerCount, counters: startingCounters, rollDie, newcomers = () => 0 }) {
   const counters = Array(playerCount).fill(startingCounters)
   const { turn: starter, rollOff } = rollOffForFirstTurn(playerCount, rollDie)
+  // The Counters of each player seated after the roll-off, by player.
+  const seatedWith = new Map()
 
   let turn = starter
   // What the Turn waits for: 'roll' (the starter's throw), 'announce', or 'respond'
@@ -41,12 +45,14 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
   let result = null
   // The player whose removal last cancelled a Round, until the next starter rolls.
   let cancelled = null
+  // The players seated when the last Round was complete, until the next starter rolls.
+  let seated = []
 
   const isIn = player => counters[player] > 0
 
   // The next player in order who has Counters.
   function playerAfter (player) {
-    do player = (player + 1) % playerCount
+    do player = (player + 1) % counters.length
     while (!isIn(player))
     return player
   }
@@ -57,15 +63,26 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
     return left.length === 1 ? left[0] : null
   }
 
-  // Ends the Round and all that belongs to it. `starter` starts the next one, if the Game
-  // goes on.
-  function endRound (starter) {
+  // Seats the newcomers, each with as many Counters as the lowest count among the players
+  // who still have Counters, connected or not.
+  function seatNewcomers () {
+    const lowest = Math.min(...counters.filter(count => count > 0))
+    seated = Array.from({ length: newcomers() }, () => {
+      seatedWith.set(counters.length, lowest)
+      return counters.push(lowest) - 1
+    })
+  }
+
+  // Ends the Round and all that belongs to it. If the Game goes on, the newcomers are
+  // seated, and `nextStarter()` says who starts the next Round.
+  function endRound (nextStarter) {
     announcement = null
     dice = null
     rerolls = []
     holder = null
     const over = winner() !== null
-    turn = over ? null : starter
+    if (!over) seatNewcomers()
+    turn = over ? null : nextStarter()
     phase = over ? 'over' : 'roll'
   }
 
@@ -90,6 +107,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
       holder = player
       result = null
       cancelled = null
+      seated = []
       phase = 'announce'
     },
 
@@ -134,7 +152,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
       const loser = compareHands(shown, announcement) < 0 ? announcement.player : player
       counters[loser]--
       result = { announcement, dice: revealed, ...shown, challenger: player, loser, ...(!isIn(loser) && { out: true }) }
-      endRound(isIn(player) ? player : playerAfter(player))
+      endRound(() => isIn(player) ? player : playerAfter(player))
     }
   }
 
@@ -152,11 +170,16 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
       const awaited = player === turn || (phase === 'respond' && player === announcement.player)
       if (!awaited && winner() === null) return
       cancelled = player
-      endRound(playerAfter(player))
+      endRound(() => playerAfter(player))
     },
 
     counters (player) {
       return counters[player]
+    },
+
+    // How many Counters this player was seated with after the roll-off, or undefined.
+    seatedWith (player) {
+      return seatedWith.get(player)
     },
 
     winner,
@@ -184,6 +207,7 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie }
         }),
         ...(result && { result }),
         ...(cancelled !== null && { cancelled }),
+        ...(seated.length && { seated }),
         ...(phase === 'over' && { winner: winner() })
       }
     }

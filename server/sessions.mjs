@@ -102,7 +102,8 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
         host: player === session.host,
         gamesWon: player.gamesWon,
         ...(player.removed ? { removed: true } : !player.device.connected && { disconnected: true }),
-        ...(session.game && { counters: session.game.counters(index) })
+        ...(session.game && { counters: session.game.counters(index) }),
+        ...(session.game?.seatedWith(index) !== undefined && { seatedWith: session.game.seatedWith(index) })
       })),
       ...(session.observers.length && {
         observers: session.observers.map(({ name, device }) => ({ name, ...(!device.connected && { disconnected: true }) }))
@@ -369,8 +370,18 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
       return refuse(device, 'invalid-counters', 'Choose a whole number from 1 to 10 for starting counters.')
     }
     session.startingCounters = counters
-    session.game = createGame({ playerCount: session.players.length, counters, rollDie })
+    session.game = createGame({ playerCount: session.players.length, counters, rollDie, newcomers: () => seatObservers(session) })
     update(session)
+  }
+
+  // When a Round is complete and the Game goes on, every Observer becomes a player, last in
+  // play order in the order they came, with no Games won. Returns how many.
+  function seatObservers (session) {
+    const { observers } = session
+    for (const observer of observers) delete observer.wasRemoved
+    session.players.push(...observers)
+    session.observers = []
+    return observers.length
   }
 
   function play (device, message) {

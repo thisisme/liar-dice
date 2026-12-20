@@ -167,9 +167,10 @@ export default {
       state.you = you
       state.watching = watching
       state.keys = [key]
-      // The reason holds only while that player is there.
-      const kept = session.players.find(({ name }) => name === state.removeError?.name)
-      if (!kept || kept.disconnected || kept.removed) state.removeError = null
+      // The reason holds only while that player is there. A removed player's name can be
+      // that of a player seated since.
+      const kept = session.players.find(({ name, removed }) => name === state.removeError?.name && !removed)
+      if (!kept || kept.disconnected) state.removeError = null
       // Others can change the Session while this player's form or action is in flight.
       if (state.pending && !answered) return
       state.pending = false
