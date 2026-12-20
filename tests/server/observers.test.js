@@ -218,11 +218,13 @@ describe('a removed player', () => {
     expect((await newcomer.next()).session.observers).toEqual([{ name: 'CLEO' }])
 
     const cleo = await game.server.connect()
-    // The browser keeps the key, which can still get it a place to watch.
-    expect(await cleo.open(game.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [] })
-    cleo.send(join(game.code, 'Cleo', { key: 'c'.repeat(22), keys: [key], opening: 1 }))
+    // The browser puts the key apart, where it can still get it a place to watch.
+    expect(await cleo.open(game.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [key], wasRemoved: true })
+    cleo.send({ type: 'open', code: game.code, keys: [], removedKeys: [key], opening: 1 })
+    expect(await cleo.next()).toEqual({ type: 'invited', wasRemoved: true })
+    cleo.send(join(game.code, 'Cleo', { key: 'c'.repeat(22), keys: [], removedKeys: [key], opening: 1 }))
     expect(await cleo.next()).toMatchObject({ type: 'error', reason: 'name-taken' })
-    cleo.send(join(game.code, 'Clea', { key: 'c'.repeat(22), keys: [key], opening: 1 }))
+    cleo.send(join(game.code, 'Clea', { key: 'c'.repeat(22), keys: [], removedKeys: [key], opening: 1 }))
     const watching = await cleo.next()
     expect(watching).toMatchObject({ type: 'session', you: null, watching: { place: 1, removed: true } })
     expect(watching.session.observers).toEqual([{ name: 'CLEO' }, { name: 'Clea' }])
@@ -299,6 +301,90 @@ describe('a player removed from the waiting list', () => {
     const cleo = await table.server.connect()
 
     expect(await cleo.open(table.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [key] })
+  })
+
+  // Cleo's page heard of the removal in the waiting list, and put the key of her seat apart.
+  async function removeCleoTellAndStart () {
+    const table = await waitingList([FIVE_ACES, FIVE_NINES])
+    const key = await removeCleo(table)
+    const page = await table.server.connect()
+    expect(await page.open(table.code, key)).toEqual({ type: 'invited', removed: true, takenAway: [key] })
+    page.close()
+    const [anna, bo] = table.devices
+    anna.send({ type: 'start', counters: 1 })
+    await Promise.all([until(anna, ({ session }) => session.game), until(bo, ({ session }) => session.game)])
+    return { ...table, key }
+  }
+
+  test('whose page heard of it there, reopening the link once the Game has started, watches it and is told why', async () => {
+    const { server, code, key } = await removeCleoTellAndStart()
+    const cleo = await server.connect()
+
+    cleo.send({ type: 'open', code, keys: [], removedKeys: [key], opening: 1 })
+    const watching = await cleo.next()
+    expect(watching).toMatchObject({ type: 'session', you: null, key, watching: { place: 0, removed: true } })
+    expect(watching.session.observers).toEqual([{ name: 'Cleo' }])
+  })
+
+  test('whose page heard of it there, joining by code once the Game has started, watches it and is told why', async () => {
+    const { server, code, key } = await removeCleoTellAndStart()
+    const cleo = await server.connect()
+
+    cleo.send(join(code, 'Clea', { key: 'c'.repeat(22), keys: [], removedKeys: [key], opening: 1 }))
+    expect(await cleo.next()).toMatchObject({ type: 'session', you: null, key, watching: { place: 0, removed: true } })
+  })
+
+  test('a Join held up since their page heard of it there makes an Observer with the key that browser put apart', async () => {
+    const { server, code, key, devices: [anna] } = await removeCleoTellAndStart()
+    // Sent before the page heard of the removal, with the key of her seat among the others.
+    const heldUp = await server.connect()
+    heldUp.send(join(code, 'Cleo', { key: 'h'.repeat(22), keys: [key], opening: 1 }))
+    expect(await heldUp.next()).toMatchObject({ type: 'session', you: null, key, watching: { place: 0, removed: true } })
+    heldUp.close()
+    await heldUp.closed()
+    await until(anna, ({ session }) => session.observers?.[0].disconnected)
+
+    // Reopening the link in that browser gets that place, with the reason.
+    const cleo = await server.connect()
+    cleo.send({ type: 'open', code, keys: ['h'.repeat(22)], removedKeys: [key], opening: 2 })
+    expect(await cleo.next()).toMatchObject({ type: 'session', you: null, key, watching: { place: 0, removed: true } })
+  })
+})
+
+describe('a removal', () => {
+  test('no longer lets a browser watch once it has a new seat, so an older tab with that key gets no place', async () => {
+    const table = await waitingList([FIVE_ACES, FIVE_NINES, FIVE_NINES])
+    const key = await removeCleo(table)
+    const [anna, bo] = table.devices
+    // A newer tab of Cleo's browser hears of the removal and joins again as Clea.
+    const newer = await table.server.connect()
+    expect(await newer.open(table.code, key, 10)).toEqual({ type: 'invited', removed: true, takenAway: [key] })
+    newer.send(join(table.code, 'Clea', { key: 'n'.repeat(22), keys: [], removedKeys: [key], opening: 11 }))
+    expect(names((await newer.next()).session)).toEqual(['Anna', 'Bo', 'Clea'])
+    anna.send({ type: 'start', counters: 1 })
+    await Promise.all([anna, bo, newer].map(device => until(device, ({ session }) => session.game)))
+
+    // An older tab that still has the key of the removed seat connects again.
+    const older = await table.server.connect()
+    expect(await older.open(table.code, key, 1)).toEqual({ type: 'invited', removed: true, takenAway: [key] })
+  })
+
+  test('no longer lets a browser watch once it has a seat again by the key of another', async () => {
+    const game = await startGame([FIVE_ACES], { counters: 1 })
+    const key = await removeCleo(game)
+    const [anna] = game.devices
+    const newcomer = await game.server.connect()
+    newcomer.send(join(game.code, 'Dilan', { key: 'd'.repeat(22), opening: 5 }))
+    await newcomer.next('session')
+    await anna.next('session')
+
+    // A page of that browser opens with both keys, and gets the place of the one that has it.
+    const page = await game.server.connect()
+    page.send({ type: 'open', code: game.code, keys: ['d'.repeat(22)], removedKeys: [key], opening: 6 })
+    expect(await page.next()).toMatchObject({ type: 'session', key: 'd'.repeat(22), watching: { place: 0 } })
+    await anna.next('session')
+    const older = await game.server.connect()
+    expect(await older.open(game.code, key, 1)).toEqual({ type: 'invited', removed: true, takenAway: [key] })
   })
 })
 

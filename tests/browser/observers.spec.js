@@ -195,3 +195,70 @@ for (const [how, comeBack] of [
     await expectEveryScreenGood(again)
   })
 }
+
+// Anna's Session with Bo and Cleo in the waiting list. Bo's connection can be cut while his
+// page stays open.
+async function waitingListWithBoOnALine (browser) {
+  const anna = await openPhone(browser)
+  await anna.getByRole('region', { name: 'Start a new session' }).getByLabel('Your name').fill('Anna')
+  await button(anna, 'Create session').click()
+  const link = await anna.getByLabel('Link to share').inputValue()
+  const bo = await openPhone(browser, 'about:blank')
+  const connection = await controlConnection(bo)
+  await join(bo, link, 'Bo')
+  const cleo = await openPhone(browser)
+  await join(cleo, link, 'Cleo')
+  return { anna, bo, cleo, connection, link }
+}
+
+// The Host removes Bo, whose page lost its connection, from the waiting list.
+async function removeBoFromWaitingList (anna, connection) {
+  await connection.cut()
+  const boOnAnna = anna.getByRole('list', { name: 'Players' }).getByRole('listitem').filter({ hasText: 'Bo' })
+  await expect(boOnAnna).toContainText('Disconnected')
+  await button(anna, 'Remove Bo').click()
+  await expect(boOnAnna).toHaveCount(0)
+}
+
+test('a player removed from the waiting list whose page heard of it there watches the Game started since, and is told why', async ({ browser }) => {
+  const { anna, bo, cleo, connection, link } = await waitingListWithBoOnALine(browser)
+  await removeBoFromWaitingList(anna, connection)
+  connection.restore()
+  await expect(bo.getByLabel('Your name')).toHaveAccessibleDescription(
+    'You no longer have a place in this session. You can join it again as a new player.')
+
+  await button(anna, 'Start game').click()
+  for (const page of [anna, cleo]) await expect(page.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
+  await bo.goto(link)
+
+  await expect(bo.getByText(WATCHING_REMOVED, { exact: true })).toBeVisible()
+  await expect(bo.getByText('Watching: Bo (you)', { exact: true })).toBeVisible()
+  for (const page of [anna, cleo]) await expect(page.getByText('Watching: Bo', { exact: true })).toBeVisible()
+})
+
+test('an older tab with the key of a removed seat gets no place once a newer tab of that browser joined again', async ({ browser }) => {
+  const { anna, bo, cleo, connection, link } = await waitingListWithBoOnALine(browser)
+  await removeBoFromWaitingList(anna, connection)
+
+  // A newer tab of Bo's browser rejoins the waiting list as Bob.
+  const newer = await bo.context().newPage()
+  await newer.goto(link)
+  await expect(newer.getByLabel('Your name')).toHaveAccessibleDescription(
+    'You no longer have a place in this session. You can join it again as a new player.')
+  await newer.getByLabel('Your name').fill('Bob')
+  await button(newer, 'Join session').click()
+  await expect(newer.getByRole('heading', { name: 'Waiting for players' })).toBeVisible()
+  await button(anna, 'Start game').click()
+  for (const page of [anna, cleo, newer]) await expect(page.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
+
+  // The older tab, which still has Bo's removed key, connects again.
+  connection.restore()
+  await expect(bo.getByLabel('Your name')).toHaveAccessibleDescription(
+    'You no longer have a place in this session. You can join it again as a new player.')
+  for (const page of [anna, cleo, newer]) {
+    await expect(page.getByText(/^Watching:/)).toHaveCount(0)
+    await expect(counters(page)).toHaveCount(3)
+    await expect(counters(page).filter({ hasText: 'Bob' })).toHaveCount(1)
+  }
+  await expect(newer.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
+})
