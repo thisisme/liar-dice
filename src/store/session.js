@@ -261,8 +261,11 @@ export default {
           }
           if (message.type === 'session') {
             keysWithoutPlace = { code: null, keys: [] }
+            // A place by the key of a removed seat: another tab may have dropped it from the
+            // saved keys, though this page still has it.
+            const wasRemoved = removalsSent.code === message.session.code && removalsSent.keys.includes(message.key)
             placeTaken(message.session.code)
-            if (state.keys.length !== 1 || message.key !== state.keys[0]) {
+            if (wasRemoved || state.keys.length !== 1 || message.key !== state.keys[0]) {
               if (!saveKeys(message.session.code, [message.key])) commit('seatsNotKept')
             }
             commit('session', { ...message, answered: message.answers === sentId })

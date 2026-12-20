@@ -262,3 +262,26 @@ test('an older tab with the key of a removed seat gets no place once a newer tab
   }
   await expect(newer.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
 })
+
+test('an older tab that watches by the key of a removed seat, put apart by a newer tab, keeps watching after reloading', async ({ browser }) => {
+  const { anna, bo, cleo, connection, link } = await waitingListWithBoOnALine(browser)
+  await removeBoFromWaitingList(anna, connection)
+
+  // A newer tab of Bo's browser opens the link and is told, which puts Bo's key apart.
+  const newer = await bo.context().newPage()
+  await newer.goto(link)
+  await expect(newer.getByLabel('Your name')).toHaveAccessibleDescription(
+    'You no longer have a place in this session. You can join it again as a new player.')
+  await button(anna, 'Start game').click()
+  for (const page of [anna, cleo]) await expect(page.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
+
+  // The older tab, which still has that key, connects again and watches.
+  connection.restore()
+  await expect(bo.getByText(WATCHING_REMOVED, { exact: true })).toBeVisible()
+  await expect(bo.getByText('Watching: Bo (you)', { exact: true })).toBeVisible()
+
+  await bo.reload()
+  await expect(bo.getByText(WATCHING_REMOVED, { exact: true })).toBeVisible()
+  await expect(bo.getByText('Watching: Bo (you)', { exact: true })).toBeVisible()
+  for (const page of [anna, cleo]) await expect(page.getByText('Watching: Bo', { exact: true })).toBeVisible()
+})
