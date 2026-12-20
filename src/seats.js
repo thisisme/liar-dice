@@ -52,6 +52,13 @@ export function addKey (code, key) {
   return { keys, kept: saveKeys(code, keys) }
 }
 
+// For a key this page had before: it comes after those that other tabs may have saved
+// since, which are newer. Returns false if the browser did not keep it.
+export function keepKey (code, key) {
+  const keys = savedKeys(code)
+  return keys.includes(key) || saveKeys(code, [...keys, key])
+}
+
 // Leaves the keys that other tabs have saved.
 export function dropKeys (code, keys) {
   saveKeys(code, savedKeys(code).filter(saved => !keys.includes(saved)))

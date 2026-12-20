@@ -1,5 +1,5 @@
 import { openConnection } from '../connection.js'
-import { addKey, addRemovals, canKeepSeats, dropKeys, dropRemovals, newKey, nextOpening, savedKeys, saveKeys, savedRemovals } from '../seats.js'
+import { addKey, addRemovals, canKeepSeats, dropKeys, dropRemovals, keepKey, newKey, nextOpening, savedKeys, saveKeys, savedRemovals } from '../seats.js'
 
 // Which field a refusal from the server is about.
 const FIELD_FOR_REASON = {
@@ -262,10 +262,13 @@ export default {
           if (message.type === 'session') {
             keysWithoutPlace = { code: null, keys: [] }
             // A place by the key of a removed seat: another tab may have dropped it from the
-            // saved keys, though this page still has it.
+            // saved keys, though this page still has it. The keys saved now stay: this answer
+            // may have been held up while a newer tab saved the key of a seat it got since.
             const wasRemoved = removalsSent.code === message.session.code && removalsSent.keys.includes(message.key)
             placeTaken(message.session.code)
-            if (wasRemoved || state.keys.length !== 1 || message.key !== state.keys[0]) {
+            if (wasRemoved) {
+              if (!keepKey(message.session.code, message.key)) commit('seatsNotKept')
+            } else if (state.keys.length !== 1 || message.key !== state.keys[0]) {
               if (!saveKeys(message.session.code, [message.key])) commit('seatsNotKept')
             }
             commit('session', { ...message, answered: message.answers === sentId })

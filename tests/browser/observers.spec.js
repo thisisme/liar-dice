@@ -285,3 +285,54 @@ test('an older tab that watches by the key of a removed seat, put apart by a new
   await expect(bo.getByText('Watching: Bo (you)', { exact: true })).toBeVisible()
   for (const page of [anna, cleo]) await expect(page.getByText('Watching: Bo', { exact: true })).toBeVisible()
 })
+
+test('an older tab whose place by the key of a removed seat comes late leaves the seat a newer tab got since', async ({ browser, baseURL }) => {
+  const { phones: [anna, cleo], link } = await openSession(browser, baseURL, [PAIR_OF_TENS], { names: ['Anna', 'Cleo'] })
+  const bo = await openPhone(browser, 'about:blank')
+  const connection = await controlConnection(bo)
+  await join(bo, link, 'Bo')
+  await removeBoFromWaitingList(anna, connection)
+
+  // A second tab of Bo's browser opens the link and is told, which puts Bo's key apart.
+  const second = await bo.context().newPage()
+  await second.goto(link)
+  await expect(second.getByLabel('Your name')).toHaveAccessibleDescription(
+    'You no longer have a place in this session. You can join it again as a new player.')
+  await anna.getByLabel('Starting counters').selectOption('1')
+  await button(anna, 'Start game').click()
+  for (const page of [anna, cleo]) await expect(page.getByRole('heading', { name: 'Game in progress' })).toBeVisible()
+
+  // The first tab connects again and gets the place of an Observer, but that answer is held up.
+  const held = connection.holdNext()
+  connection.restore()
+  await held
+  for (const page of [anna, cleo]) await expect(page.getByText('Watching: Bo', { exact: true })).toBeVisible()
+
+  // The second tab takes that place and closes, and the Host plays again, which ends it.
+  await second.goto(link)
+  await expect(second.getByText('Watching: Bo (you)', { exact: true })).toBeVisible()
+  await second.close()
+  for (const page of [anna, cleo]) await expect(page.getByText('Watching: Bo (disconnected)', { exact: true })).toBeVisible()
+  await button(anna, 'Roll the dice').click()
+  await anna.getByLabel('Hand', { exact: true }).selectOption('Five of a kind')
+  await anna.getByLabel('Face').selectOption('Ace')
+  await button(anna, 'Announce').click()
+  await button(cleo, 'Challenge').click()
+  await expect(turnHeading(anna)).toHaveText('Cleo wins the game')
+  await button(anna, 'Play again').click()
+
+  // Bo joins the waiting list in a third tab.
+  const third = await bo.context().newPage()
+  await join(third, link, 'Bo')
+  const waitingList = anna.getByRole('list', { name: 'Players' }).getByRole('listitem')
+  await expect(waitingList).toHaveText(['Anna (you) Host', 'Cleo', 'Bo'])
+
+  // The held-up answer reaches the first tab, just before it learns that another tab has the place.
+  connection.release()
+  await expect(bo.getByText('You opened this session in another tab or window.', { exact: false })).toBeVisible()
+
+  await third.reload()
+  await expect(third.getByRole('heading', { name: 'Waiting for players' })).toBeVisible()
+  await expect(third.getByRole('list', { name: 'Players' }).getByRole('listitem')).toHaveText(['Anna Host', 'Cleo', 'Bo (you)'])
+  await expect(waitingList).toHaveText(['Anna (you) Host', 'Cleo', 'Bo'])
+})
