@@ -218,6 +218,68 @@ describe('a player away for a whole Round', () => {
   })
 })
 
+describe('several players away at once', () => {
+  test('are dropped in play order while another player still has Counters, who then wins', async () => {
+    const table = await openTable([FIVE_NINES], { names: FOUR, counters: 1 })
+    await table.act('Anna', roll)
+    await table.leave('Cleo')
+    await table.leave('Dilan')
+    await table.act('Anna', announce('Five of a kind', 6))
+    await table.act('Bo', challenge)
+    await table.leave('Bo')
+
+    // Cancelling the Round on Bo's Turn completes it, with Anna out.
+    const { Anna: session } = await table.act('Anna', remove('Bo'))
+
+    expect(session.game).toMatchObject({ turn: null, phase: 'over', winner: 3, cancelled: 1, dropped: [2] })
+    expect(countersOf(session)).toEqual([0, 0, 0, 1])
+    expect(session.players.map(({ gamesWon }) => gamesWon)).toEqual([0, 0, 0, 1])
+  })
+})
+
+describe('a player who is out and away for a whole Round', () => {
+  test('is dropped also when that Round makes a winner, and is told why on returning', async () => {
+    const table = await openTable([FIVE_NINES, FIVE_NINES, FIVE_NINES], { names: FOUR, counters: 1 })
+    await table.playRound('Anna', 'Bo')
+    const key = await table.leave('Anna')
+    await table.playRound('Bo', 'Cleo')
+
+    const received = await table.playRound('Cleo', 'Dilan')
+
+    for (const session of Object.values(received)) {
+      expect(session.game).toMatchObject({ phase: 'over', winner: 3, dropped: [0] })
+      expect(session.players[0]).toEqual({ name: 'Anna', host: false, gamesWon: 0, removed: true, dropped: true, counters: 0 })
+      expect(session.players[3].gamesWon).toBe(1)
+    }
+    const { you, removed, dropped } = await table.back('Anna', key)
+    expect({ you, removed, dropped }).toEqual({ you: 4, removed: true, dropped: true })
+  })
+})
+
+describe('a player the Game waits for', () => {
+  test('is not dropped when the Host removes another player and so cancels the Round', async () => {
+    const table = await openTable([FIVE_ACES, FIVE_ACES], { names: FOUR })
+    await table.act('Anna', roll)
+    await table.leave('Dilan')
+    await table.act('Anna', announce('Five of a kind', 6))
+    await table.act('Bo', challenge)
+    await table.act('Bo', roll)
+    await table.act('Bo', announce('One pair', 2))
+    await table.act('Cleo', accept)
+    await table.act('Cleo', announce('One pair', 3))
+    await table.leave('Cleo')
+
+    // Cleo's Announcement awaits Dilan's answer.
+    const { Anna: session } = await table.act('Anna', remove('Cleo'))
+
+    expect(session.players[3]).toEqual({ name: 'Dilan', host: false, gamesWon: 0, disconnected: true, counters: 3 })
+    expect(session.game).toMatchObject({ turn: 3, phase: 'roll', cancelled: 2 })
+    expect(session.game).not.toHaveProperty('dropped')
+    const { Anna: after } = await table.act('Anna', remove('Dilan'))
+    expect(after.game).toMatchObject({ turn: 0, phase: 'roll', cancelled: 3 })
+  })
+})
+
 describe('a player the Host removes', () => {
   test('loses their Games won', async () => {
     const table = await afterDilanWon([])

@@ -106,22 +106,32 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
     }
   }
 
-  // Ends the Round and all that belongs to it. Unless that made a winner, the players away
-  // for too long are dropped first, so that none of them starts the next Round nor counts
-  // for the newcomers' Counters. If the Game goes on, the newcomers are seated, and
-  // `nextStarter()` says who starts the next Round.
+  // Drops the players away for too long, in play order, and says so. Not those the Round
+  // waited for, as only the Host frees the Game from them, nor the last player with Counters.
+  function dropAbsent (waitedFor) {
+    const away = new Set(absent())
+    dropped = order.filter(player => {
+      if (!away.has(player) || removed.has(player) || waitedFor.includes(player)) return false
+      if (isIn(player) && counters.filter(count => count > 0).length === 1) return false
+      putOut([player])
+      return true
+    })
+    if (dropped.length) drop(dropped)
+  }
+
+  // Ends the Round and all that belongs to it. The players away for too long are dropped
+  // first, so that none of them starts the next Round nor counts for the newcomers' Counters.
+  // If the Game goes on, the newcomers are seated, and `nextStarter()` says who starts the
+  // next Round.
   function endRound (nextStarter) {
+    // Whose Turn it was, and whose Announcement awaited an answer.
+    const waitedFor = [turn, ...(phase === 'respond' ? [announcement.player] : [])]
     announcement = null
     dice = null
     rerolls = []
     holder = null
     rounds++
-    // Once there is a winner, nobody is dropped from the Game.
-    if (winner() === null) {
-      dropped = absent().filter(player => !removed.has(player))
-      putOut(dropped)
-      if (dropped.length) drop(dropped)
-    }
+    dropAbsent(waitedFor)
     const over = winner() !== null
     if (!over) seatNewcomers()
     turn = over ? null : nextStarter()
