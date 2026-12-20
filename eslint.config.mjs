@@ -16,8 +16,8 @@ export default [
     }
   },
   {
-    // The game server, tests and tool configuration run in Node
-    files: ['server/**', 'tests/**', '*.config.{js,mjs}'],
+    // The game server, deployment scripts, tests and tool configuration run in Node
+    files: ['server/**', 'scripts/**', 'tests/**', '*.config.{js,mjs}'],
     languageOptions: { globals: globals.node }
   }
 ]

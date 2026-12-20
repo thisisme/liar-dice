@@ -951,12 +951,61 @@ test('the region that reads out the opening of a link is on the screen before it
   const waiting = await openAt(false)
   await expect(readOut(waiting)).toBeAttached()
   await expect(readOut(waiting)).toBeEmpty()
+  // A screen reader follows the region that was there, so the same one has to change.
+  const region = await readOut(waiting).elementHandle()
   await waiting.clock.runFor(500)
   await expect(readOut(waiting)).toHaveText(`Opening session ${code}…`)
+  expect(await region.evaluate(element => element.isConnected)).toBe(true)
 
   // The answer comes before the text, so only the form is read out.
   const answered = await openAt(true)
   await expect(answered.getByRole('heading', { name: `Join session ${code}` })).toBeVisible()
+  await expect(readOut(answered)).toBeEmpty()
+  await answered.clock.runFor(500)
+  await expect(readOut(answered)).toHaveText(`Join session ${code}. Type your name.`)
+})
+
+test('a link opened in a background tab reads out its opening only after the player switches to the tab', async ({ browser }) => {
+  const anna = await openPhone(browser)
+  const link = await createSession(anna, 'Anna')
+  const code = new URL(link).searchParams.get('code')
+  // The tab is opened in the background, and the player switches to it when the test says so.
+  const openInBackground = async answered => {
+    const phone = await openPhone(browser, 'about:blank')
+    await phone.addInitScript(() => {
+      let hidden = true
+      Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => hidden })
+      Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => hidden ? 'hidden' : 'visible' })
+      window.switchToTab = () => {
+        hidden = false
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+    })
+    await phone.clock.install({ time: 0 })
+    await phone.clock.pauseAt(1000)
+    if (!answered) await phone.routeWebSocket('**/ws', () => {})
+    await phone.goto(link)
+    return phone
+  }
+
+  // The server is slow, and the page waits in the background for longer than it would show.
+  const waiting = await openInBackground(false)
+  await expect(readOut(waiting)).toBeAttached()
+  const region = await readOut(waiting).elementHandle()
+  await waiting.clock.runFor(5000)
+  await expect(readOut(waiting)).toBeEmpty()
+  await waiting.evaluate(() => window.switchToTab())
+  await expect(readOut(waiting)).toBeEmpty()
+  await waiting.clock.runFor(500)
+  await expect(readOut(waiting)).toHaveText(`Opening session ${code}…`)
+  expect(await region.evaluate(element => element.isConnected)).toBe(true)
+
+  // The answer comes while the tab is in the background, so only the form is read out.
+  const answered = await openInBackground(true)
+  await expect(answered.getByRole('heading', { name: `Join session ${code}` })).toBeAttached()
+  await answered.clock.runFor(5000)
+  await expect(readOut(answered)).toBeEmpty()
+  await answered.evaluate(() => window.switchToTab())
   await expect(readOut(answered)).toBeEmpty()
   await answered.clock.runFor(500)
   await expect(readOut(answered)).toHaveText(`Join session ${code}. Type your name.`)

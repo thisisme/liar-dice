@@ -91,7 +91,8 @@ import CUP from '../assets/table/cup.svg'
 import TextField from './TextField.vue'
 
 // How long the region for `status` is on the screen before its text. A screen reader that
-// first finds the region with a text in it may not read that out.
+// first finds the region with a text in it may not read that out. A page opened in a
+// background tab is on the screen only once the player switches to it.
 const STATUS_DELAY_MS = 150
 
 export default {
@@ -158,9 +159,16 @@ export default {
   },
   mounted () {
     // If the form is there by then, only the form is read out.
-    this.statusTimer = setTimeout(() => { this.statusReady = true }, STATUS_DELAY_MS)
+    this.showStatusSoon = () => {
+      if (document.visibilityState !== 'visible') return
+      document.removeEventListener('visibilitychange', this.showStatusSoon)
+      this.statusTimer = setTimeout(() => { this.statusReady = true }, STATUS_DELAY_MS)
+    }
+    document.addEventListener('visibilitychange', this.showStatusSoon)
+    this.showStatusSoon()
   },
   beforeUnmount () {
+    document.removeEventListener('visibilitychange', this.showStatusSoon)
     clearTimeout(this.statusTimer)
   },
   methods: {
