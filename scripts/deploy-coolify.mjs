@@ -178,7 +178,7 @@ async function deploy (settings) {
   await coolify(settings, 'Setting the commit', 'PATCH', `applications/${encodeURIComponent(settings.appUuid)}`, { body: { git_commit_sha: settings.sha } })
 
   console.log('Requesting a deployment.')
-  const queued = await coolify(settings, 'Requesting the deployment', 'GET', `deploy?uuid=${encodeURIComponent(settings.appUuid)}&force=false`)
+  const queued = await coolify(settings, 'Requesting the deployment', 'POST', `deploy?uuid=${encodeURIComponent(settings.appUuid)}&force=false`)
   const deploymentUuid = queued?.deployments?.[0]?.deployment_uuid
   if (!deploymentUuid) throw new DeployError('Requesting the deployment: Coolify did not say which deployment it queued.')
   if (inActions) console.log(`::add-mask::${deploymentUuid}`)

@@ -56,7 +56,7 @@ async function fakeCoolify ({ statuses = ['queued', 'in_progress', 'finished'], 
       Object.assign(application, JSON.parse(body))
       return send(200, { uuid: appUuid })
     }
-    if (request.method === 'GET' && url.pathname === '/api/v1/deploy' && url.searchParams.get('uuid') === appUuid) {
+    if (request.method === 'POST' && url.pathname === '/api/v1/deploy' && url.searchParams.get('uuid') === appUuid) {
       return send(200, { deployments: [{ message: 'Deployment request queued.', resource_uuid: appUuid, deployment_uuid: deploymentUuid }] })
     }
     if (request.method === 'GET' && url.pathname === `/api/v1/deployments/${deploymentUuid}`) {
@@ -92,7 +92,7 @@ test('sets the release commit on the application, deploys it and waits until Coo
   const [earlier, setCommit, request, ...polls] = coolify.requests
   expect(earlier).toMatchObject({ method: 'GET', url: `/api/v1/deployments/applications/${appUuid}?skip=0&take=50` })
   expect(setCommit).toMatchObject({ method: 'PATCH', body: { git_commit_sha: releaseSha } })
-  expect(request).toMatchObject({ method: 'GET', url: `/api/v1/deploy?uuid=${appUuid}&force=false` })
+  expect(request).toMatchObject({ method: 'POST', url: `/api/v1/deploy?uuid=${appUuid}&force=false` })
   expect(polls.length).toBe(3)
   expect(coolify.requests.every(r => r.authorization === `Bearer ${token}`)).toBe(true)
   expect(output).toContain(releaseSha)
