@@ -17,12 +17,13 @@
 </template>
 
 <script>
-// Games won in this Session, in play order. A removed player is no longer in it.
+// Games won in this Session, in play order. A removed player is no longer in it, and one
+// who joined once the Game was over is not in it before the next.
 export default {
   name: 'ScoreBoard',
   computed: {
     players () {
-      return this.$store.state.session.session.players.filter(player => !player.removed)
+      return this.$store.state.session.session.players.filter(player => !player.removed && !player.nextGame)
     }
   }
 }

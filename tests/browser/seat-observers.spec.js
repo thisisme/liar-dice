@@ -63,14 +63,16 @@ test('an Observer is seated last with the lowest count once the Round is complet
   await expect(counters(anna)).toHaveText([/Anna.*3 counters/, /Bo.*2 counters/, /Cleo.*1 counter$/])
 })
 
-test('someone who joins once the winner is named is in the next Game, and joins its waiting list with "Play again"', async ({ browser, baseURL }) => {
+test('someone who joins once the winner is named is in the waiting list of the next Game at once', async ({ browser, baseURL }) => {
   const { anna, bo, link } = await startGame(browser, baseURL, [FIVE_ACES], { counters: 1 })
   await boLosesAChallenge(anna, bo)
   await expect(turnHeading(anna)).toHaveText('Anna wins the game')
 
   const cleo = await joinByCode(browser, link, 'Cleo')
   await expect(cleo.getByRole('heading', { name: 'Game over', level: 1 })).toBeFocused()
-  await expect(cleo.getByText('You are in the next game. You join its waiting list when the host plays again.', { exact: true })).toBeVisible()
+  await expect(cleo.getByText('You are in the waiting list for the next game.', { exact: true })).toBeVisible()
+  await expect(cleo.getByText('The host can start another game.', { exact: true })).toBeVisible()
+  await expect(counters(cleo)).toHaveCount(2)
   await expect(cleo.getByText('Next game: Cleo (you)', { exact: true })).toBeVisible()
   // Not on the scoreboard until then.
   await expect(cleo.getByRole('table', { name: 'Scoreboard' }).getByRole('row')).toHaveCount(3)

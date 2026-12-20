@@ -23,6 +23,7 @@
 
     <p v-if="youAreOut && game.phase !== 'over'">You are out of the game, but you can keep watching.</p>
     <p v-if="watchingText">{{ watchingText }}</p>
+    <p v-if="nextGameText">{{ nextGameText }}</p>
 
     <p v-if="game.announcement" class="call">
       {{ nameOf(game.announcement.player) }} announced <strong>{{ announced }}</strong>.
@@ -88,7 +89,7 @@
 
 <script>
 import { compareHands, higherAnnouncements } from '../../shared/hands.mjs'
-import { connectionNews, removedText, watchingNews } from '../connection-news.js'
+import { connectionNews, nextGameNews, removedText, watchingNews } from '../connection-news.js'
 import { describeDice, describeHand } from '../hand-names.js'
 import CUP from '../assets/table/cup.svg'
 import AnnounceForm from './AnnounceForm.vue'
@@ -118,17 +119,21 @@ export default {
     youAreOut () {
       return this.you !== null && this.players[this.you].counters === 0
     },
-    // Why this Observer watches, and until when. Once the Game is over, they are in the
-    // next one.
+    // Why this Observer watches, and until when.
     watchingText () {
       const { watching } = this.$store.state.session
       if (!watching) return ''
-      const next = 'You are in the next game. You join its waiting list when the host plays again.'
-      if (this.game.phase === 'over') return watching.removed ? `The host removed you while you were away. ${next}` : next
       const why = watching.removed
         ? 'The host removed you while you were away, so you are watching this game.'
         : 'You are watching this game.'
       return `${why} You join it, last in play order, when the round in progress is complete.`
+    },
+    // For a player who joined once the Game was over: that they are in the next one, and
+    // why they were not in this one if the Host removed them from it.
+    nextGameText () {
+      if (!this.players[this.you]?.nextGame) return ''
+      const why = this.$store.state.session.removed ? 'The host removed you while you were away. ' : ''
+      return `${why}You are in the waiting list for the next game.`
     },
     // An Observer has no Turn, also not once the Game is over and it is nobody's.
     yourTurn () {
@@ -374,7 +379,8 @@ export default {
       // was removed if that cancelled the Round.
       const said = played && this.cancelledText ? [...news, removedText(players[this.game.cancelled])] : news
       news.push(...connectionNews(before.players, players, this.you).filter(text => !said.includes(text)))
-      news.push(...watchingNews(before.observers, observers, this.$store.state.session.watching?.place, this.game.phase === 'over'))
+      news.push(...watchingNews(before.observers, observers, this.$store.state.session.watching?.place))
+      news.push(...nextGameNews(before.players, players, this.you))
       return news
     },
     play (message) {

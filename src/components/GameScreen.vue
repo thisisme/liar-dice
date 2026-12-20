@@ -11,7 +11,7 @@
     <h2 id="play-order-heading" ref="playOrder" tabindex="-1">Play order</h2>
     <ol aria-labelledby="play-order-heading" class="players seats">
       <!-- By place: a removed player's name can be that of a player seated after them -->
-      <li v-for="(player, index) in players" :key="index" :class="{ turn: index === game.turn }">
+      <li v-for="(player, index) in seats" :key="index" :class="{ turn: index === game.turn }">
         {{ player.name }}{{ index === you ? ' (you)' : '' }}
         <strong v-if="player.host" class="mark">Host</strong>
         <strong v-if="player.counters === 0" class="mark">Out</strong>
@@ -27,7 +27,10 @@
     </ol>
     <p class="form-error" role="alert">{{ removeError }}</p>
     <p v-if="observers.length" class="watching">
-      <strong>{{ over ? 'Next game:' : 'Watching:' }}</strong> {{ watchingText }}
+      <strong>Watching:</strong> {{ watchingText }}
+    </p>
+    <p v-if="nextGame.length" class="watching">
+      <strong>Next game:</strong> {{ nextGameText }}
     </p>
 
     <section aria-labelledby="roll-off-heading">
@@ -73,11 +76,23 @@ export default {
     players () {
       return this.$store.state.session.session.players
     },
+    // The players of this Game. Those who joined once it was over come after them.
+    seats () {
+      return this.players.filter(player => !player.nextGame)
+    },
+    nextGame () {
+      return this.players.flatMap((player, place) => player.nextGame ? [{ ...player, place }] : [])
+    },
+    nextGameText () {
+      return this.nextGame.map(({ name, disconnected, place }) =>
+        name + (place === this.you ? ' (you)' : '') + (disconnected ? ' (disconnected)' : '')
+      ).join(', ')
+    },
     you () {
       return this.$store.state.session.you
     },
     // Those who joined the Game while it runs, in the order they came, until they are
-    // seated. Once it is over, those who join it are in the next one.
+    // seated.
     observers () {
       return this.$store.state.session.session.observers ?? []
     },

@@ -177,6 +177,11 @@ export function createGame ({ playerCount, counters: startingCounters, rollDie, 
       return counters[player]
     },
 
+    // How many players have a seat in this Game, removed ones included.
+    seats () {
+      return counters.length
+    },
+
     // How many Counters this player was seated with after the roll-off, or undefined.
     seatedWith (player) {
       return seatedWith.get(player)

@@ -487,7 +487,7 @@ test('a removed player whose page was still open, back once the winner is named,
 
   connection.restore()
 
-  await expect(bo.getByText('The host removed you while you were away. You are in the next game. You join its waiting list when the host plays again.', { exact: true })).toBeVisible()
+  await expect(bo.getByText('The host removed you while you were away. You are in the waiting list for the next game.', { exact: true })).toBeVisible()
   await expect(turnHeading(bo)).toHaveText('Anna wins the game')
   await expect(button(bo, 'Play again')).toHaveCount(0)
   await expect(anna.getByText('Next game: Bo', { exact: true })).toBeVisible()

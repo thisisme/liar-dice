@@ -1,4 +1,4 @@
-import { describe, expect, onTestFinished, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { accept, announce, challenge, FIVE_ACES, FIVE_NINES, roll, startGame } from './game-table.js'
 
 const remove = name => ({ type: 'remove', name })
@@ -39,7 +39,6 @@ async function openTable (throws, options) {
       return device
     }
   }
-  onTestFinished(() => server.stop())
   return table
 }
 
@@ -188,26 +187,88 @@ describe('seating Observers when a Round is complete', () => {
     expect(after.Anna.session.players[4]).toMatchObject({ name: 'Bo', removed: true, counters: 0 })
   })
 
-  test('Observers at the last Challenge are not seated: they join the waiting list with "Play again", as anyone who joins until then', async () => {
-    // The second Game's roll-off: Anna wins it again.
-    const table = await openTable([FIVE_ACES, FIVE_ACES, FIVE_NINES, FIVE_NINES, FIVE_NINES], { names: ['Anna', 'Bo'], counters: 1 })
+  test('Observers at the last Challenge, and anyone who joins until "Play again", are in the waiting list of the next Game at once', async () => {
+    // The second Game's roll-off: Cleo wins it.
+    const table = await openTable([FIVE_ACES, FIVE_NINES, FIVE_ACES, FIVE_NINES], { names: ['Anna', 'Bo'], counters: 1 })
     await table.join('Cleo')
     await table.act('Anna', roll)
     await table.act('Anna', announce('Five of a kind', 6))
     let seen = await table.act('Bo', challenge)
-    expect(seen.Cleo.you).toBeNull()
     expect(seen.Cleo.session.game).toMatchObject({ phase: 'over', winner: 0 })
     expect(seen.Cleo.session.game.seated).toBeUndefined()
-    expect(names(seen.Cleo.session)).toEqual(['Anna', 'Bo'])
+    expect(seen.Cleo.session.players).toEqual([
+      { name: 'Anna', host: true, gamesWon: 1, counters: 1 },
+      { name: 'Bo', host: false, gamesWon: 0, counters: 0 },
+      { name: 'Cleo', host: false, gamesWon: 0, nextGame: true }
+    ])
+    expect(seen.Cleo).toMatchObject({ you: 2 })
+    expect(seen.Cleo.watching).toBeUndefined()
+    expect(seen.Cleo.session.observers).toBeUndefined()
 
     seen = await table.join('Dilan')
-    expect(seen.Dilan).toMatchObject({ you: null, watching: { place: 1 } })
-    expect(seen.Anna.session.observers).toEqual([{ name: 'Cleo' }, { name: 'Dilan' }])
+    expect(seen.Dilan).toMatchObject({ you: 3 })
+    expect(seen.Dilan.watching).toBeUndefined()
+    expect(seen.Anna.session.players[3]).toEqual({ name: 'Dilan', host: false, gamesWon: 0, nextGame: true })
 
-    seen = await table.act('Anna', { type: 'play-again' })
-    expect(names(seen.Dilan.session)).toEqual(['Anna', 'Bo', 'Cleo', 'Dilan'])
-    seen = await table.act('Anna', { type: 'start', counters: 4 })
-    expect(countersOf(seen.Dilan.session)).toEqual([4, 4, 4, 4])
-    expect(seen.Dilan.session.players.every(player => !('seatedWith' in player))).toBe(true)
+    // They are players of the Session: one of them can become Host and start the next Game.
+    await table.leave('Anna')
+    seen = await table.leave('Bo')
+    seen = await table.act('Cleo', { type: 'play-again' })
+    expect(seen.Cleo.session.players).toEqual([
+      { name: 'Cleo', host: true, gamesWon: 0 },
+      { name: 'Dilan', host: false, gamesWon: 0 }
+    ])
+    seen = await table.act('Cleo', { type: 'start', counters: 4 })
+    expect(countersOf(seen.Dilan.session)).toEqual([4, 4])
+  })
+
+  test('a removed player told why they are not in a Game that is over is in the next one', async () => {
+    const table = await openTable([FIVE_ACES, FIVE_ACES], { names: ['Anna', 'Bo', 'Cleo'], counters: 1 })
+    await table.act('Anna', roll)
+    await table.act('Anna', announce('One pair', 6))
+    const bo = await table.leave('Bo')
+    await table.act('Anna', remove('Bo'))
+    await table.act('Cleo', roll)
+    await table.act('Cleo', announce('Five of a kind', 6))
+    await table.act('Anna', challenge)
+
+    const again = await table.server.connect()
+    const answer = await again.open(table.code, bo.key)
+    expect(answer).toMatchObject({ type: 'session', you: 3, removed: true })
+    expect(answer.session.players[3]).toMatchObject({ name: 'Bo', nextGame: true })
+  })
+
+  test('a Game seats at most 16, counting removed players, however often a removed player comes back', async () => {
+    const table = await openTable(Array(40).fill(FIVE_ACES), { names: ['Anna', 'Bo', 'Cleo', 'Dilan'] })
+    let seen = await table.act('Anna', roll)
+    seen = await table.act('Anna', announce('One pair', 6))
+    // Each time, the player whose Turn it is leaves and is removed, which cancels the Round
+    // and seats the one removed the time before. Then they come back to watch.
+    for (;;) {
+      const { session } = seen.Anna
+      const name = session.players[session.game.turn].name
+      if (name === 'Anna') {
+        await table.act('Anna', roll)
+        seen = await table.act('Anna', announce('One pair', 6))
+        continue
+      }
+      const { key } = await table.leave(name)
+      seen = await table.act('Anna', remove(name))
+      const again = await table.server.connect()
+      const answer = await again.open(table.code, key)
+      if (answer.type !== 'session') {
+        expect(answer).toMatchObject({ type: 'invited', wasRemoved: true })
+        break
+      }
+      seen = Object.fromEntries(await Promise.all(Object.entries(table.phones).map(async ([other, phone]) => [other, await phone.next('session')])))
+      table.phones[name] = again
+    }
+
+    const { session } = seen.Anna
+    expect(session.players.length + (session.observers?.length ?? 0)).toBe(16)
+    expect(session.game.phase).not.toBe('over')
+    const newcomer = await table.server.connect()
+    newcomer.send({ type: 'join', code: table.code, name: 'Zoe' })
+    expect(await newcomer.next()).toMatchObject({ type: 'error', reason: 'game-full' })
   })
 })
