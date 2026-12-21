@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE, throwaway: a 3D bar table for the Game screen, in three.js.
+  Question: on a phone, does a 3D table read, run smoothly and feel like the bar?
+  Three variants, switchable with ?variant=A|B|C and the bar at the bottom.
+  Lives on the branch prototype/3d-table only. Never merge it into main.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PROTOTYPE: 3D table</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: #1a0f08; color: #f3e6c8; font: 15px/1.4 system-ui, sans-serif; }
+    body { padding-bottom: 4.5rem; }
+    .banner { padding: 0.4rem 0.75rem; background: #8a1611; color: #fff; font-size: 0.8rem; }
+    #stage { position: relative; width: 100%; height: 62vh; min-height: 320px; }
+    #stage canvas { display: block; width: 100%; height: 100%; touch-action: manipulation; }
+    #caption { position: absolute; left: 0.5rem; right: 0.5rem; bottom: 0.5rem; padding: 0.35rem 0.6rem;
+      background: rgba(20, 12, 6, 0.8); border-radius: 0.3rem; font-size: 0.9rem; pointer-events: none; }
+    #controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; padding: 0.6rem; }
+    #controls button, #switcher button {
+      min-height: 2.75rem; border: 2px solid #d6ad55; border-radius: 0.3rem;
+      background: #d6ad55; color: #1e1208; font: inherit; font-weight: 600;
+    }
+    #controls button:disabled { background: #6d604e; border-color: #6d604e; color: #f3eadb; }
+    #controls .quiet { background: transparent; color: #ebcd82; }
+    .options { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; padding: 0 0.6rem; font-size: 0.85rem; }
+    .options label { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 2rem; }
+    #state { margin: 0.6rem; padding: 0.6rem; background: #222927; color: #f1efe6; border-radius: 0.3rem;
+      font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; }
+    #switcher { position: fixed; left: 50%; bottom: 0.6rem; transform: translateX(-50%); z-index: 10;
+      display: flex; align-items: center; gap: 0.4rem; padding: 0.3rem; background: #fff; color: #000;
+      border-radius: 999px; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6); font-weight: 600; white-space: nowrap; }
+    #switcher button { min-width: 2.75rem; border-radius: 999px; background: #000; color: #fff; border-color: #000; }
+    #switcher span { padding: 0 0.3rem; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <div class="banner"><strong>PROTOTYPE</strong>: throwaway 3D table, not part of the game. Dice are random here; in the game the server rolls them.</div>
+  <div id="stage"><div id="caption" aria-live="polite"></div></div>
+  <div id="controls">
+    <button data-action="roll">Roll</button>
+    <button data-action="peek">Peek</button>
+    <button data-action="accept">Accept</button>
+    <button data-action="open">Open roll</button>
+    <button data-action="hidden">Hidden roll</button>
+    <button data-action="challenge">Challenge</button>
+    <button data-action="next">Next round</button>
+    <button data-action="auto" class="quiet">Auto-play</button>
+  </div>
+  <div class="options">
+    <label>Players
+      <select id="players"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+    </label>
+    <label><input type="checkbox" id="reduced"> Reduced motion</label>
+    <label><input type="checkbox" id="shadows"> Shadows</label>
+    <label><input type="checkbox" id="lowres"> Low resolution</label>
+  </div>
+  <pre id="state"></pre>
+  <nav id="switcher" aria-label="Prototype variants">
+    <button id="prev" aria-label="Previous variant">‹</button>
+    <span id="variant-label"></span>
+    <button id="nextVariant" aria-label="Next variant">›</button>
+  </nav>
+  <script type="module" src="/src/prototype-3d-table/main.js"></script>
+</body>
+</html>
