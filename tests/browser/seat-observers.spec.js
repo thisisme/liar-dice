@@ -89,6 +89,31 @@ test('someone who joins once the winner is named is in the waiting list of the n
   }
 })
 
+test('the "Next game" line marks the Host once the role passes to a player of the next Game', async ({ browser, baseURL }) => {
+  const { anna, bo, link } = await startGame(browser, baseURL, [FIVE_ACES], { counters: 1 })
+  await boLosesAChallenge(anna, bo)
+  await expect(turnHeading(anna)).toHaveText('Anna wins the game')
+  const cleo = await joinByCode(browser, link, 'Cleo')
+  await expect(cleo.getByText('Next game: Cleo (you)', { exact: true })).toBeVisible()
+  const dilan = await joinByCode(browser, link, 'Dilan')
+
+  // While the Host is in the play order, the line marks nobody as Host.
+  await expect(anna.getByText('Next game: Cleo, Dilan', { exact: true })).toBeVisible()
+  await expect(cleo.getByText('Next game: Cleo (you), Dilan', { exact: true })).toBeVisible()
+
+  // The players of the finished Game leave, and the role passes to Cleo.
+  await bo.close()
+  await anna.close()
+  await expect(button(cleo, 'Play again')).toBeVisible()
+  await expect(cleo.getByText('Next game: Cleo (you) (Host), Dilan', { exact: true })).toBeVisible()
+  await expect(dilan.getByText('Next game: Cleo (Host), Dilan (you)', { exact: true })).toBeVisible()
+  await expectEveryScreenGood(cleo, dilan)
+
+  // Dilan leaves too: "(Host)" stays right after the name and "(you)", before "(disconnected)".
+  await dilan.close()
+  await expect(cleo.getByText('Next game: Cleo (you) (Host), Dilan (disconnected)', { exact: true })).toBeVisible()
+})
+
 test('an Observer at the last Challenge hears that they are in the waiting list of the next Game', async ({ browser, baseURL }) => {
   const { anna, bo, link } = await startGame(browser, baseURL, [FIVE_ACES], { counters: 1 })
   const cleo = await joinByCode(browser, link, 'Cleo')
