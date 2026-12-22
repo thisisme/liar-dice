@@ -140,6 +140,25 @@ describe('the Host removes an Observer', () => {
     expect(await page.next()).toMatchObject({ type: 'error', reason: 'session-full', message: 'This session already has eight people, counting those watching.' })
   })
 
+  // Known behaviour: a name the game refuses is refused first, and the reason comes once the name is right.
+  test('one who was away and joins again by code with a name the game refuses is told why once the name is right', async () => {
+    const game = await startGame([])
+    const { device: dilan, watching: { key } } = await watch(game, 'Dilan')
+    dilan.close()
+    await dilan.closed()
+    await Promise.all(game.devices.map(phone => phone.next('session')))
+    await hostRemoves(game, 'Dilan')
+
+    const page = await game.server.connect()
+    page.send(join(game.code, 'You', { key: 'f'.repeat(22), keys: [key], opening: 1e9 }))
+    expect(await page.next()).toMatchObject({ type: 'error', reason: 'name-reserved' })
+    page.send(join(game.code, '', { key: 'f'.repeat(22), keys: [key], opening: 1e9 }))
+    expect(await page.next()).toMatchObject({ type: 'error', reason: 'name-required' })
+
+    page.send(join(game.code, 'Dino', { key: 'f'.repeat(22), keys: [key], opening: 1e9 }))
+    expect(await page.next()).toMatchObject({ type: 'session', you: null, watching: { place: 0, unwatched: true } })
+  })
+
   test('one who was away and joins again by code once the Game is over is told why, until "Play again"', async () => {
     const game = await startGame([FIVE_ACES], { names: ['Anna', 'Bo'], counters: 1 })
     const [anna, bo] = game.devices
