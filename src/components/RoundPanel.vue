@@ -18,9 +18,7 @@
       <p v-if="outText">{{ outText }}</p>
     </div>
 
-    <p v-if="cancelledText">{{ cancelledText }}</p>
-    <p v-if="droppedText">{{ droppedText }}</p>
-    <p v-if="seatedText">{{ seatedText }}</p>
+    <p v-for="text in seatNews" :key="text">{{ text }}</p>
 
     <p v-if="youAreOut && game.phase !== 'over'">You are out of the game, but you can keep watching.</p>
     <p v-if="watchingText">{{ watchingText }}</p>
@@ -244,6 +242,16 @@ export default {
       const each = names.length > 1 ? ' each' : ''
       return `${who} ${join} the game, last in play order, with ${seatedWith} ${seatedWith === 1 ? 'counter' : 'counters'}${each}.`
     },
+    // Who lost or took a seat since the last throw, in the order it happened. A Round
+    // cancelled while the Game goes on seats the Observers after the removal, but one that
+    // ends the Game seats nobody: those still named were seated before it.
+    seatNews () {
+      const { cancelledText, droppedText, seatedText } = this
+      const texts = this.game.phase === 'over'
+        ? [seatedText, cancelledText, droppedText]
+        : [cancelledText, droppedText, seatedText]
+      return texts.filter(Boolean)
+    },
     winnerText () {
       return `${this.nameOf(this.game.winner)} wins the game`
     },
@@ -256,7 +264,7 @@ export default {
       if (phase === 'roll' || phase === 'over') {
         const outcome = result ? [this.challengeText, this.shownText, this.lossText, this.outText] : []
         const then = phase === 'over' ? `${this.winnerText}.` : next + (this.yourTurn ? ' Roll the dice.' : '')
-        return [...outcome, this.cancelledText, this.droppedText, this.seatedText, then].filter(Boolean).join(' ')
+        return [...outcome, ...this.seatNews, then].filter(Boolean).join(' ')
       }
       if (phase === 'announce' && rerolls) {
         // The count also makes every text differ from the last, so that each is read out.
