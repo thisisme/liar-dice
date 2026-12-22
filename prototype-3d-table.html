@@ -39,6 +39,7 @@
 </head>
 <body>
   <div class="banner"><strong>PROTOTYPE</strong>: throwaway 3D table, not part of the game. Dice are random here; in the game the server rolls them.</div>
+  <pre id="problem" hidden style="margin:0.6rem;padding:0.6rem;background:#f6ecd6;color:#8a1611;white-space:pre-wrap;font:13px/1.4 ui-monospace,monospace"></pre>
   <div id="stage"><div id="caption" aria-live="polite"></div></div>
   <div id="controls">
     <button data-action="roll">Roll</button>
@@ -64,6 +65,19 @@
     <span id="variant-label"></span>
     <button id="nextVariant" aria-label="Next variant">›</button>
   </nav>
+  <!-- Shows on the page why the table did not start, for a phone without developer tools -->
+  <script>
+    function showProblem (text) {
+      var box = document.getElementById('problem')
+      box.hidden = false
+      box.textContent += text + '\n'
+    }
+    addEventListener('error', function (event) { showProblem('Error: ' + (event.message || (event.target && event.target.src) || event)) }, true)
+    addEventListener('unhandledrejection', function (event) { showProblem('Error: ' + (event.reason && event.reason.message || event.reason)) })
+    setTimeout(function () {
+      if (!window.prototypeStarted) showProblem('The table did not start within 8 seconds. Address: ' + location.href + '\nBrowser: ' + navigator.userAgent)
+    }, 8000)
+  </script>
   <script type="module" src="/src/prototype-3d-table/main.js"></script>
 </body>
 </html>

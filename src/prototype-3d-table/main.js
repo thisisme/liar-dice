@@ -50,6 +50,9 @@ lowResBox.onchange = () => setParam('lowres', lowResBox.checked ? '1' : '0')
 // ---- Renderer, scene, lamp ----------------------------------------------------------
 
 const stage = document.getElementById('stage')
+if (!document.createElement('canvas').getContext('webgl2')) {
+  throw new Error('This browser has no WebGL 2, which three.js needs to draw the table.')
+}
 const renderer = new THREE.WebGLRenderer({ antialias: !lowRes })
 renderer.setPixelRatio(lowRes ? 1 : Math.min(devicePixelRatio, 2))
 renderer.shadowMap.enabled = shadows
@@ -163,7 +166,8 @@ function plateTexture (name, counters, turn) {
   return canvasTexture(320, 96, (g, w, h) => {
     g.fillStyle = turn ? '#d6ad55' : counters === 0 ? 'rgba(40,30,20,0.75)' : 'rgba(20,12,6,0.85)'
     g.beginPath()
-    g.roundRect(4, 4, w - 8, h - 8, 18)
+    if (g.roundRect) g.roundRect(4, 4, w - 8, h - 8, 18)
+    else g.rect(4, 4, w - 8, h - 8)
     g.fill()
     g.strokeStyle = '#d6ad55'
     g.lineWidth = 4
@@ -540,6 +544,7 @@ function render () {
     `counters  ${players.map(p => `${p.name} ${p.counters}`).join(', ')}  pot ${potCounters.length}`,
     `fps       ${fps}   draw calls ${info.calls}   triangles ${info.triangles}`,
     `canvas    ${renderer.domElement.width}×${renderer.domElement.height} px at ratio ${renderer.getPixelRatio()}`,
+    `browser   ${navigator.userAgent}`,
     `options   reduced motion ${reduced()}, shadows ${shadows}, low res ${lowRes}`
   ].join('\n')
 }
@@ -585,3 +590,4 @@ if (variant === 'B') table.rotation.y = 0
 refreshPlates()
 resize()
 render()
+window.prototypeStarted = true
