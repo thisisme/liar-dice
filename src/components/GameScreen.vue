@@ -94,8 +94,8 @@ export default {
       return this.players.flatMap((player, place) => player.nextGame ? [{ ...player, place }] : [])
     },
     nextGameText () {
-      return this.nextGame.map(({ name, disconnected, place }) =>
-        name + (place === this.you ? ' (you)' : '') + (disconnected ? ' (disconnected)' : '')
+      return this.nextGame.map(({ name, host, disconnected, place }) =>
+        name + (place === this.you ? ' (you)' : '') + (host ? ' (Host)' : '') + (disconnected ? ' (disconnected)' : '')
       ).join(', ')
     },
     you () {
