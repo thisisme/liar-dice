@@ -29,6 +29,14 @@
     <p v-if="observers.length" class="watching">
       <strong>Watching:</strong> {{ watchingText }}
     </p>
+    <!-- Only the Host gets these -->
+    <RemovePlayer
+      v-for="observer in observers"
+      :key="observer.name"
+      :player="observer"
+      watching
+      @focus-lost="$refs.playOrder?.focus()"
+    />
     <p v-if="nextGame.length" class="watching">
       <strong>Next game:</strong> {{ nextGameText }}
     </p>

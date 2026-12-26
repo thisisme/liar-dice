@@ -57,5 +57,5 @@ _Avoid_: Chip, life, point
 Where lost **Counters** go.
 
 **Observer**:
-A player who has joined a **Game** in progress and watches, seeing only what every player sees, until the current **Round** is complete. Then they are seated last in the play order with **Counters**.
+A player who has joined a **Game** in progress and watches, seeing only what every player sees, until the current **Round** is complete. Then they are seated last in the play order with **Counters**. The **Host** can remove an Observer, who can then join again only as someone new.
 _Avoid_: Spectator, queue

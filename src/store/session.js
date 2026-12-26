@@ -20,6 +20,12 @@ const NO_LONGER_SEATED = {
   message: 'You no longer have a place in this session. You can join it again as a new player.'
 }
 
+// For an Observer the Host removed. The key they had no longer gives them a place.
+const REMOVED_FROM_WATCHING = {
+  field: 'name',
+  message: 'The host removed you from watching this game. You can join it again with a name.'
+}
+
 // A Session link carries its code: /?code=ABCDE. Anything else in the link is
 // ignored, so the front page is shown instead.
 function codeFromLink () {
@@ -113,9 +119,11 @@ export default {
     // Game dropped them for being away. Otherwise null.
     watching: null,
     // True for a player who joined a Game that was over after the Host removed them from it,
-    // and `dropped` too if the Game dropped them for being away.
+    // and `dropped` too if the Game dropped them for being away. `unwatched` for one the Host
+    // removed from watching it while they were away, who joined again before hearing of it.
     removed: false,
     dropped: false,
+    unwatched: false,
     // What gets this device its seat back, the latest first. Read once: a key that another
     // tab saves later is for a seat of that tab.
     keys: savedKeys(codeFromLink()),
@@ -134,10 +142,11 @@ export default {
     // That Join, while the connection was lost before the server answered. The player may
     // have a seat there.
     lostJoin: null,
-    // The players the Host asked to remove, until the server answers: { id, name }, with the
-    // number of the message. Apart from the forms, so that the Host can act meanwhile.
+    // The players and Observers the Host asked to remove, until the server answers: { id, name },
+    // with the number of the message, and `observer` for an Observer. Apart from the forms, so
+    // that the Host can act meanwhile.
     removing: [],
-    // Why a player was not removed: { name, message }.
+    // Why a player or Observer was not removed: { name, message, observer }.
     removeError: null,
     // A refusal: { form, field, message }. field is null when it is about the whole form.
     error: null,
@@ -160,11 +169,11 @@ export default {
       state.removeError = null
     },
     // `message` says why the server refused, if it did.
-    removeAnswered (state, { id, name, message }) {
+    removeAnswered (state, { id, name, message, observer = false }) {
       state.removing = state.removing.filter(removal => removal.id !== id)
-      if (message) state.removeError = { name, message }
+      if (message) state.removeError = { name, message, observer }
     },
-    session (state, { session, you, watching = null, removed = false, dropped = false, key, answered }) {
+    session (state, { session, you, watching = null, removed = false, dropped = false, unwatched = false, key, answered }) {
       state.opening = false
       state.playersBefore = state.session?.players ?? null
       state.session = session
@@ -173,11 +182,16 @@ export default {
       state.watching = watching
       state.removed = removed
       state.dropped = dropped
+      state.unwatched = unwatched
       state.keys = [key]
       // The reason holds only while that player is there. A removed player's name can be
-      // that of a player seated since.
-      const kept = session.players.find(({ name, removed }) => name === state.removeError?.name && !removed)
-      if (!kept || kept.disconnected) state.removeError = null
+      // that of a player seated since. An Observer the Host could not remove is no longer one.
+      if (state.removeError?.observer) {
+        if (!session.observers?.some(({ name }) => name === state.removeError.name)) state.removeError = null
+      } else {
+        const kept = session.players.find(({ name, removed }) => name === state.removeError?.name && !removed)
+        if (!kept || kept.disconnected) state.removeError = null
+      }
       // Others can change the Session while this player's form or action is in flight.
       if (state.pending && !answered) return
       state.pending = false
@@ -200,6 +214,7 @@ export default {
       state.watching = null
       state.removed = false
       state.dropped = false
+      state.unwatched = false
       state.keys = []
       if (error) state.error = { form: 'join-link', ...error }
     },
@@ -224,7 +239,10 @@ export default {
       // shown again only when the server sends them again.
       const { session } = state
       if (session?.game) state.session = { ...session, game: withoutHiddenDice(session.game) }
-      if (state.removing.length) state.removeError = { name: state.removing[0].name, message: OFFLINE_MESSAGE }
+      if (state.removing.length) {
+        const [{ name, observer = false }] = state.removing
+        state.removeError = { name, message: OFFLINE_MESSAGE, observer }
+      }
       state.removing = []
       // The answer to a form that was sent will not come any more.
       if (!state.pending) return
@@ -240,6 +258,7 @@ export default {
       state.watching = null
       state.removed = false
       state.dropped = false
+      state.unwatched = false
     }
   },
   actions: {
@@ -305,7 +324,7 @@ export default {
             const before = keysWithoutPlace.code === seatlessIn ? keysWithoutPlace.keys : []
             const keys = [...new Set([...(joining?.keys ?? state.keys), ...before])]
             keysWithoutPlace = { code: seatlessIn, keys: keys.filter(key => !takenAway.includes(key)) }
-            commit('seatless', { code: seatlessIn, error: NO_LONGER_SEATED })
+            commit('seatless', { code: seatlessIn, error: message.watched ? REMOVED_FROM_WATCHING : NO_LONGER_SEATED })
           } else if (lostJoin && message.type === 'invited') {
             // The Join gave no seat yet, but may still arrive on the earlier connection. The
             // player would then have a seat without knowing, so ask for it here. As the same
@@ -319,7 +338,7 @@ export default {
             // Keeps the keys: one may be for a Join of another tab that is on its way.
             commit('seatless', {
               code: code(),
-              error: (state.keys.length > 0 || message.wasRemoved) && NO_LONGER_SEATED
+              error: message.watched ? REMOVED_FROM_WATCHING : (state.keys.length > 0 || message.wasRemoved) && NO_LONGER_SEATED
             })
           } else if (message.reason === 'session-ended') {
             commit('seatless', { code: code(), error: { field: 'code', message: message.message } })
@@ -355,8 +374,14 @@ export default {
     // The Host removes a disconnected player, in the waiting list or during a Game.
     remove ({ commit, state }, name) {
       if (state.offline) return commit('removeAnswered', { name, message: OFFLINE_MESSAGE })
-      if (state.removing.some(removal => removal.name === name)) return
+      if (state.removing.some(removal => removal.name === name && !removal.observer)) return
       commit('removeSent', { id: connection.send({ type: 'remove', name }), name })
+    },
+    // The Host removes an Observer, connected or not, during a Game.
+    removeObserver ({ commit, state }, name) {
+      if (state.offline) return commit('removeAnswered', { name, message: OFFLINE_MESSAGE, observer: true })
+      if (state.removing.some(removal => removal.name === name && removal.observer)) return
+      commit('removeSent', { id: connection.send({ type: 'remove-observer', name }), name, observer: true })
     },
     // What this player does in a Game: what their Turn asks for or, for the Host, play again.
     play (store, message) {

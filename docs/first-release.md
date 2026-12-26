@@ -104,6 +104,7 @@ The dice show 9, 10, J, Q, K and A, standing for 1 to 6.
 ### Joining a game in progress
 
 - A removed or dropped player, or anyone new with the link or code, joins a game in progress as an observer. They see what every player sees and never hidden dice. They are listed as watching on every device.
+- The host can remove an observer, connected or not. They no longer watch and are told why, also when they reopen the link or, if they were away, when they join again by code. They can join again only with a name, as anyone new, and the host can remove them again.
 - They are seated only when the round in progress is complete, last in play order, from the next round.
 - They get as many counters as the lowest count among players who still have counters, disconnected players included, worked out when they are seated. These counters are new; the pot is unchanged.
 - A player who is out stays out until "Play again".
@@ -166,6 +167,7 @@ Disconnecting
 - [ ] The host can remove a disconnected player, and the game continues by the rules above.
 - [ ] When the host disconnects, another player can act as host, and keeps the role when the first one returns.
 - [ ] The host can remove a disconnected player from the waiting list.
+- [ ] The host can remove an observer, who is told why, leaves the watching line on every device, and on reopening the link can join again only as a new observer.
 - [ ] A removed player is an observer on returning, with zero games won, and is seated last when the round is complete, with the lowest count among players who still have counters.
 - [ ] A disconnected player who is not blocking the game is dropped at the end of the round after the one they dropped in, with a line on every device. One who is blocking is dropped only by the host.
 - [ ] Someone joining a game in progress watches until the round is complete and never sees hidden dice; a ninth person is refused.
