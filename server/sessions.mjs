@@ -211,6 +211,16 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     keys.forEach(key => session.removals.delete(key))
   }
 
+  // A browser that has a place again with a page of number `opening` has left the seats of
+  // the keys it showed behind it: a Join of an earlier page that carries one of them, held up
+  // on the way, must not give that browser a second place.
+  function outdateKeys (session, keys, opening) {
+    if (!Number.isSafeInteger(opening)) return
+    keys.forEach(key => {
+      if (session.oldKeys.get(key) < opening) session.oldKeys.set(key, opening)
+    })
+  }
+
   // Takes the seat of a player away for good. Its key is kept, so that a page of theirs
   // that comes back is told, with the number of the page that last had the seat.
   function endSeat (session, player) {
@@ -363,6 +373,7 @@ export function createSessions (rollDie = () => randomInt(1, 7)) {
     const unwatched = keys.some(key => session.unwatched.has(key))
     if (!placeFor(device, session, name, unwatched ? `${REMOVED_FROM_WATCHING_WHILE_AWAY} ` : '')) return
     retireRemovals(session, allKeys)
+    outdateKeys(session, allKeys, message.opening)
     sitDown(device, session, { ...newObserver(name, device, message, request), ...(unwatched && { wasUnwatched: true }) })
   }
 

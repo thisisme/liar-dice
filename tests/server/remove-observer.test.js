@@ -225,6 +225,33 @@ describe('the Host removes an Observer', () => {
     expect(await anna.next()).toMatchObject({ type: 'error', reason: 'unknown-observer' })
   })
 
+  test('a Join held up while the removed player joined again from another tab gives no second place', async () => {
+    const game = await startGame([])
+    const [k1, k2, k3] = ['a', 'b', 'c'].map(letter => letter.repeat(22))
+    // Tab A of a browser watches as Dilan.
+    const tabA = await game.server.connect()
+    tabA.send(join(game.code, 'Dilan', { key: k1, keys: [], opening: 1 }))
+    await Promise.all([tabA.next('session'), ...game.devices.map(phone => phone.next('session'))])
+    // Tab B joins in the same browser, but its Join is held up on the way.
+    const tabB = await game.server.connect()
+    const heldUp = join(game.code, 'Dilan', { key: k2, keys: [k1], opening: 2 })
+
+    await hostRemoves(game, 'Dilan')
+    expect(await tabA.next()).toMatchObject({ type: 'invited', removed: true, takenAway: [k1] })
+    // Tab A heard of the removal and joins again as someone new, knowing tab B's key.
+    tabA.send(join(game.code, 'Eli', { key: k3, keys: [k2], removedKeys: [k1], opening: 3 }))
+    const [eli] = await Promise.all([tabA.next(), ...game.devices.map(phone => phone.next('session'))])
+    expect(eli).toMatchObject({ type: 'session', you: null, key: k3 })
+
+    // The held-up Join arrives: that browser has its place already.
+    tabB.send(heldUp)
+    expect(await tabB.next()).toMatchObject({ type: 'invited' })
+    game.devices[0].send(removeObserver('Dilan'))
+    expect(await game.devices[0].next()).toMatchObject({ type: 'error', reason: 'unknown-observer' })
+    game.devices[0].send(removeObserver('Eli'))
+    expect(observerNames((await Promise.all(game.devices.map(phone => phone.next('session'))))[0])).toEqual([])
+  })
+
   test('frees a place in a Session of eight', async () => {
     const game = await startGame([], { names: ['Anna', 'Bo', 'Cleo', 'Dilan', 'Ebba', 'Filip'] })
     await watch(game, 'Gunn')
